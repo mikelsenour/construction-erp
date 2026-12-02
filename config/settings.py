@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "accounts",
     "core",
     "simple_history",
+    "clients"
 ]
 
 AUTH_USER_MODEL = "accounts.User"
