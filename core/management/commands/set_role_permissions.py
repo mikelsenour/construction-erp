@@ -8,6 +8,9 @@ ROLE_PERMISSIONS = {
         "projects.view_projectmember",
         "clients.view_client",
         "accounts.view_user",
+        "boq.view_boq",
+        "boq.view_boqsection",
+        "boq.view_boqitem",
     ],
     "Project Manager": [
         "projects.view_project", "projects.add_project", "projects.change_project",
@@ -15,6 +18,17 @@ ROLE_PERMISSIONS = {
         "projects.change_projectmember", "projects.delete_projectmember",
         "clients.view_client",
         "accounts.view_user",
+        "boq.view_boq",
+        "boq.view_boqsection",
+        "boq.view_boqitem",
+    ],
+    "Quantity Surveyor": [
+        "projects.view_project",
+        "boq.view_boq", "boq.add_boq", "boq.change_boq",
+        "boq.view_boqsection", "boq.add_boqsection",
+        "boq.change_boqsection", "boq.delete_boqsection",
+        "boq.view_boqitem", "boq.add_boqitem",
+        "boq.change_boqitem", "boq.delete_boqitem",
     ],
 }
 

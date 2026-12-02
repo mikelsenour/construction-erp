@@ -14,7 +14,17 @@ class AuditedAdmin(SimpleHistoryAdmin):
             obj.created_by = request.user
         obj.updated_by = request.user
         super().save_model(request, obj, form, change)
-
+    def save_formset(self, request, form, formset, change):
+        instances = formset.save(commit=False)
+        for obj in formset.deleted_objects:
+            obj.delete()
+        for obj in instances:
+            if hasattr(obj, "updated_by"):
+                if obj.pk is None:
+                    obj.created_by = request.user
+                obj.updated_by = request.user
+            obj.save()
+        formset.save_m2m()
 
 @admin.register(Company)
 class CompanyAdmin(AuditedAdmin):

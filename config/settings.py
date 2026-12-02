@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "simple_history",
     "clients",
     "projects",
+    "boq",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
