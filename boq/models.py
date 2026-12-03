@@ -4,7 +4,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
 from django.db.models import Sum
 
-from core.models import AuditedModel
+from core.models import ApprovableModel, AuditedModel
 from core.numbering import next_document_number
 from projects.models import Project
 
@@ -22,12 +22,15 @@ PERCENT = dict(
 )
 
 
-class BOQ(AuditedModel):
+class BOQ(ApprovableModel):
     STATUS = [
         ("draft", "Draft"),
+        ("submitted", "Submitted for approval"),
         ("approved", "Approved"),
+        ("rejected", "Rejected"),
         ("superseded", "Superseded"),
     ]
+    approval_permission = "boq.approve_boq"
 
     boq_number = models.CharField(max_length=30, unique=True, editable=False)
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="boqs")
@@ -43,6 +46,7 @@ class BOQ(AuditedModel):
         verbose_name_plural = "Bills of quantities"
         ordering = ["project", "revision"]
         unique_together = ("project", "revision")
+        permissions = [("approve_boq", "Can approve and reject BOQs")]
 
     def save(self, *args, **kwargs):
         if not self.boq_number:
@@ -164,6 +168,9 @@ class BOQSection(AuditedModel):
 
     def __str__(self):
         return f"{self.number} {self.title}"
+    @property
+    def is_editable(self):
+        return self.status in ("draft", "rejected")
 
 
 class BOQItem(AuditedModel):

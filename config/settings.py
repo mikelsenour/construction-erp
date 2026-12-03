@@ -142,3 +142,4 @@ MAILERS = {
 }
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
+ALLOW_SELF_APPROVAL = os.environ.get("ALLOW_SELF_APPROVAL", "False") == "True"

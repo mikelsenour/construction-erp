@@ -11,6 +11,7 @@ ROLE_PERMISSIONS = {
         "boq.view_boq",
         "boq.view_boqsection",
         "boq.view_boqitem",
+        "boq.approve_boq",
     ],
     "Project Manager": [
         "projects.view_project", "projects.add_project", "projects.change_project",

@@ -1,0 +1,22 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<div id="content-main">
+  <h2>{{ verb|title }} the following:</h2>
+  <ul>
+    {% for o in objects %}<li>{{ o }}</li>{% endfor %}
+  </ul>
+
+  <form method="post">
+    {% csrf_token %}
+    {% for o in objects %}
+      <input type="hidden" name="_selected_action" value="{{ o.pk }}">
+    {% endfor %}
+    <input type="hidden" name="action" value="{{ action_name }}">
+    <input type="hidden" name="confirm" value="1">
+    {{ form.as_p }}
+    <input type="submit" value="Confirm {{ verb }}">
+    <a href="{{ back_url }}" style="margin-left: 1em">Cancel</a>
+  </form>
+</div>
+{% endblock %}

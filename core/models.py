@@ -1,8 +1,8 @@
-from django.db import models
 from django.conf import settings
-from django.db import models
+from django.contrib.contenttypes.models import ContentType
+from django.db import models, transaction
+from django.utils import timezone
 from simple_history.models import HistoricalRecords
-
 
 class AuditedModel(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
@@ -21,6 +21,115 @@ class AuditedModel(models.Model):
 
     class Meta:
         abstract = True
+class ApprovalError(Exception):
+    pass
+
+
+class ApprovalLog(models.Model):
+    ACTIONS = [
+        ("submitted", "Submitted"),
+        ("approved", "Approved"),
+        ("rejected", "Rejected"),
+    ]
+
+    content_type = models.ForeignKey(ContentType, on_delete=models.PROTECT)
+    object_id = models.PositiveBigIntegerField()
+    action = models.CharField(max_length=10, choices=ACTIONS)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    comment = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        indexes = [models.Index(fields=["content_type", "object_id"])]
+
+    def __str__(self):
+        return f"{self.action} by {self.user} at {self.created_at:%Y-%m-%d %H:%M}"
+
+
+class ApprovableModel(AuditedModel):
+    """Base for documents that go through approval.
+
+    The model using it must have a `status` field whose choices include
+    draft, submitted, approved and rejected, and must set
+    `approval_permission`, e.g. "boq.approve_boq".
+    """
+
+    submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, editable=False,
+        on_delete=models.PROTECT, related_name="+",
+    )
+    submitted_at = models.DateTimeField(null=True, blank=True, editable=False)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, editable=False,
+        on_delete=models.PROTECT, related_name="+",
+    )
+    decided_at = models.DateTimeField(null=True, blank=True, editable=False)
+    decision_comment = models.TextField(blank=True, editable=False)
+
+    approval_permission = None
+
+    class Meta:
+        abstract = True
+
+    def _record(self, action, user, comment=""):
+        ApprovalLog.objects.create(
+            content_type=ContentType.objects.get_for_model(self),
+            object_id=self.pk,
+            action=action,
+            user=user,
+            comment=comment,
+        )
+
+    def _check_can_decide(self, user):
+        perm = self.approval_permission
+        if not perm or not user.has_perm(perm):
+            raise ApprovalError("You do not have permission to approve this document type.")
+        if self.status != "submitted":
+            raise ApprovalError("Only a submitted document can be approved or rejected.")
+        allow_self = getattr(settings, "ALLOW_SELF_APPROVAL", False)
+        if self.submitted_by_id == user.id and not allow_self:
+            raise ApprovalError("You cannot approve or reject a document you submitted yourself.")
+
+    @transaction.atomic
+    def submit(self, user):
+        if self.status not in ("draft", "rejected"):
+            raise ApprovalError("Only a draft or rejected document can be submitted.")
+        self.status = "submitted"
+        self.submitted_by = user
+        self.submitted_at = timezone.now()
+        self.decided_by = None
+        self.decided_at = None
+        self.decision_comment = ""
+        self.updated_by = user
+        self.save()
+        self._record("submitted", user)
+
+    @transaction.atomic
+    def approve(self, user, comment=""):
+        self._check_can_decide(user)
+        self.status = "approved"
+        self.decided_by = user
+        self.decided_at = timezone.now()
+        self.decision_comment = comment
+        self.updated_by = user
+        self.save()
+        self._record("approved", user, comment)
+
+    @transaction.atomic
+    def reject(self, user, comment=""):
+        self._check_can_decide(user)
+        if not comment.strip():
+            raise ApprovalError("A reason is required when rejecting.")
+        self.status = "rejected"
+        self.decided_by = user
+        self.decided_at = timezone.now()
+        self.decision_comment = comment
+        self.updated_by = user
+        self.save()
+        self._record("rejected", user, comment)
 
 class Company(AuditedModel):
     MONTHS = [

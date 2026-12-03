@@ -6,7 +6,7 @@ from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils.html import format_html, format_html_join
 
-from core.admin import AuditedAdmin
+from core.admin import ApprovalAdminMixin, AuditedAdmin
 from projects.access import projects_for_user
 
 from .excel import BOQImportError, export_workbook, import_workbook
@@ -14,14 +14,14 @@ from .models import BOQ, BOQItem, BOQSection
 
 
 class DraftOnlyInline(admin.TabularInline):
-    """Rows inside a BOQ can only be changed while the BOQ is a draft."""
+    """Rows inside a BOQ can only be changed while the BOQ is editable."""
 
     def parent_boq(self, obj):
         return obj
 
     def _locked(self, obj):
         boq = self.parent_boq(obj) if obj else None
-        return boq is not None and boq.status != "draft"
+        return boq is not None and not boq.is_editable
 
     def has_add_permission(self, request, obj=None):
         return super().has_add_permission(request, obj) and not self._locked(obj)
@@ -57,6 +57,7 @@ class BOQItemInline(DraftOnlyInline):
     def parent_boq(self, obj):
         return obj.boq
 
+
 class BOQImportForm(forms.Form):
     file = forms.FileField(label="Excel file (.xlsx)")
 
@@ -67,9 +68,10 @@ class BOQImportForm(forms.Form):
         if f.size > 5 * 1024 * 1024:
             raise ValidationError("The file is larger than 5 MB.")
         return f
-    
+
+
 @admin.register(BOQ)
-class BOQAdmin(AuditedAdmin):
+class BOQAdmin(ApprovalAdminMixin, AuditedAdmin):
     list_display = (
         "boq_number", "project", "revision", "title", "status", "grand_total_display",
     )
@@ -79,14 +81,19 @@ class BOQAdmin(AuditedAdmin):
     )
     autocomplete_fields = ("project",)
     inlines = [BOQSectionInline]
-    actions = ["create_revision", "export_excel", "import_excel"]
+    actions = ApprovalAdminMixin.approval_actions + [
+        "create_revision", "export_excel", "import_excel",
+    ]
 
     def get_readonly_fields(self, request, obj=None):
-        base = AuditedAdmin.readonly_fields + ("boq_number", "totals_summary")
-        if obj and obj.status != "draft":
-            # Approved or superseded BOQs are locked
+        base = AuditedAdmin.readonly_fields + (
+            "boq_number", "totals_summary", "status",
+            "submitted_by", "submitted_at", "decided_by", "decided_at",
+            "decision_comment", "approval_history",
+        )
+        if obj and not obj.is_editable:
             return base + (
-                "project", "revision", "title", "status",
+                "project", "revision", "title",
                 "discount_percent", "contingency_percent", "vat_percent",
             )
         return base
@@ -110,6 +117,7 @@ class BOQAdmin(AuditedAdmin):
         self.message_user(
             request, f"Created {new} as a draft copy.", messages.SUCCESS
         )
+
     @admin.action(
         description="Download the selected BOQ as Excel",
         permissions=["view"],
@@ -164,7 +172,7 @@ class BOQAdmin(AuditedAdmin):
             raise PermissionDenied
 
         change_url = reverse("admin:boq_boq_change", args=[boq.pk])
-        if boq.status != "draft" or boq.sections.exists():
+        if not boq.is_editable or boq.sections.exists():
             self.message_user(
                 request,
                 "Items can only be imported into a draft BOQ that has no "
@@ -246,9 +254,9 @@ class BOQSectionAdmin(AuditedAdmin):
         return qs.filter(boq__project__in=allowed)
 
     def has_change_permission(self, request, obj=None):
-        locked = obj is not None and obj.boq.status != "draft"
+        locked = obj is not None and not obj.boq.is_editable
         return super().has_change_permission(request, obj) and not locked
 
     def has_delete_permission(self, request, obj=None):
-        locked = obj is not None and obj.boq.status != "draft"
+        locked = obj is not None and not obj.boq.is_editable
         return super().has_delete_permission(request, obj) and not locked
