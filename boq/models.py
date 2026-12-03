@@ -1,7 +1,7 @@
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Sum
 
 from core.models import AuditedModel
@@ -48,6 +48,56 @@ class BOQ(AuditedModel):
         if not self.boq_number:
             self.boq_number = next_document_number("BOQ")
         super().save(*args, **kwargs)
+        if self.status == "approved":
+            # Only one approved revision per project at a time
+            others = BOQ.objects.filter(
+                project=self.project, status="approved"
+            ).exclude(pk=self.pk)
+            for other in others:
+                other.status = "superseded"
+                other.updated_by = self.updated_by
+                other.save()
+
+    @transaction.atomic
+    def create_revision(self, user):
+        """Copy this BOQ into a new draft revision."""
+        latest = BOQ.objects.filter(project=self.project).aggregate(
+            m=models.Max("revision")
+        )["m"]
+        new = BOQ.objects.create(
+            project=self.project,
+            revision=latest + 1,
+            title=self.title,
+            status="draft",
+            discount_percent=self.discount_percent,
+            contingency_percent=self.contingency_percent,
+            vat_percent=self.vat_percent,
+            created_by=user,
+            updated_by=user,
+        )
+        for section in self.sections.all():
+            new_section = BOQSection.objects.create(
+                boq=new,
+                number=section.number,
+                title=section.title,
+                sort_order=section.sort_order,
+                created_by=user,
+                updated_by=user,
+            )
+            for item in section.items.all():
+                BOQItem.objects.create(
+                    section=new_section,
+                    item_number=item.item_number,
+                    description=item.description,
+                    unit=item.unit,
+                    quantity=item.quantity,
+                    rate=item.rate,
+                    is_provisional=item.is_provisional,
+                    sort_order=item.sort_order,
+                    created_by=user,
+                    updated_by=user,
+                )
+        return new
 
     def __str__(self):
         return f"{self.boq_number} - {self.project.project_number} Rev {self.revision}"

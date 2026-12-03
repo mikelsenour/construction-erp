@@ -1,4 +1,4 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.utils.html import format_html, format_html_join
 
 from core.admin import AuditedAdmin
@@ -7,7 +7,27 @@ from projects.access import projects_for_user
 from .models import BOQ, BOQItem, BOQSection
 
 
-class BOQSectionInline(admin.TabularInline):
+class DraftOnlyInline(admin.TabularInline):
+    """Rows inside a BOQ can only be changed while the BOQ is a draft."""
+
+    def parent_boq(self, obj):
+        return obj
+
+    def _locked(self, obj):
+        boq = self.parent_boq(obj) if obj else None
+        return boq is not None and boq.status != "draft"
+
+    def has_add_permission(self, request, obj=None):
+        return super().has_add_permission(request, obj) and not self._locked(obj)
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and not self._locked(obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return super().has_delete_permission(request, obj) and not self._locked(obj)
+
+
+class BOQSectionInline(DraftOnlyInline):
     model = BOQSection
     extra = 1
     fields = ("number", "title", "sort_order", "section_total")
@@ -17,6 +37,19 @@ class BOQSectionInline(admin.TabularInline):
     @admin.display(description="Section total")
     def section_total(self, obj):
         return f"{obj.total:,.2f}" if obj.pk else "-"
+
+
+class BOQItemInline(DraftOnlyInline):
+    model = BOQItem
+    extra = 3
+    fields = (
+        "item_number", "description", "unit", "quantity", "rate",
+        "amount", "is_provisional", "sort_order",
+    )
+    readonly_fields = ("amount",)
+
+    def parent_boq(self, obj):
+        return obj.boq
 
 
 @admin.register(BOQ)
@@ -30,12 +63,37 @@ class BOQAdmin(AuditedAdmin):
     )
     autocomplete_fields = ("project",)
     inlines = [BOQSectionInline]
-    readonly_fields = AuditedAdmin.readonly_fields + ("boq_number", "totals_summary")
+    actions = ["create_revision"]
+
+    def get_readonly_fields(self, request, obj=None):
+        base = AuditedAdmin.readonly_fields + ("boq_number", "totals_summary")
+        if obj and obj.status != "draft":
+            # Approved or superseded BOQs are locked
+            return base + (
+                "project", "revision", "title", "status",
+                "discount_percent", "contingency_percent", "vat_percent",
+            )
+        return base
 
     def get_queryset(self, request):
         qs = super().get_queryset(request)
         allowed = projects_for_user(request.user).values("pk")
         return qs.filter(project__in=allowed)
+
+    @admin.action(
+        description="Create a new revision from the selected BOQ",
+        permissions=["add"],
+    )
+    def create_revision(self, request, queryset):
+        if queryset.count() != 1:
+            self.message_user(
+                request, "Please select exactly one BOQ.", messages.ERROR
+            )
+            return
+        new = queryset.first().create_revision(request.user)
+        self.message_user(
+            request, f"Created {new} as a draft copy.", messages.SUCCESS
+        )
 
     @admin.display(description="Grand total")
     def grand_total_display(self, obj):
@@ -66,16 +124,6 @@ class BOQAdmin(AuditedAdmin):
         )
 
 
-class BOQItemInline(admin.TabularInline):
-    model = BOQItem
-    extra = 3
-    fields = (
-        "item_number", "description", "unit", "quantity", "rate",
-        "amount", "is_provisional", "sort_order",
-    )
-    readonly_fields = ("amount",)
-
-
 @admin.register(BOQSection)
 class BOQSectionAdmin(AuditedAdmin):
     list_display = ("number", "title", "boq")
@@ -87,3 +135,11 @@ class BOQSectionAdmin(AuditedAdmin):
         qs = super().get_queryset(request)
         allowed = projects_for_user(request.user).values("pk")
         return qs.filter(boq__project__in=allowed)
+
+    def has_change_permission(self, request, obj=None):
+        locked = obj is not None and obj.boq.status != "draft"
+        return super().has_change_permission(request, obj) and not locked
+
+    def has_delete_permission(self, request, obj=None):
+        locked = obj is not None and obj.boq.status != "draft"
+        return super().has_delete_permission(request, obj) and not locked
