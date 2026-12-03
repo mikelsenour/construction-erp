@@ -1,9 +1,15 @@
+from django import forms
 from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.http import Http404, HttpResponse, HttpResponseRedirect
+from django.template.response import TemplateResponse
+from django.urls import path, reverse
 from django.utils.html import format_html, format_html_join
 
 from core.admin import AuditedAdmin
 from projects.access import projects_for_user
 
+from .excel import BOQImportError, export_workbook, import_workbook
 from .models import BOQ, BOQItem, BOQSection
 
 
@@ -51,7 +57,17 @@ class BOQItemInline(DraftOnlyInline):
     def parent_boq(self, obj):
         return obj.boq
 
+class BOQImportForm(forms.Form):
+    file = forms.FileField(label="Excel file (.xlsx)")
 
+    def clean_file(self):
+        f = self.cleaned_data["file"]
+        if not f.name.lower().endswith(".xlsx"):
+            raise ValidationError("Please upload an .xlsx file.")
+        if f.size > 5 * 1024 * 1024:
+            raise ValidationError("The file is larger than 5 MB.")
+        return f
+    
 @admin.register(BOQ)
 class BOQAdmin(AuditedAdmin):
     list_display = (
@@ -63,7 +79,7 @@ class BOQAdmin(AuditedAdmin):
     )
     autocomplete_fields = ("project",)
     inlines = [BOQSectionInline]
-    actions = ["create_revision"]
+    actions = ["create_revision", "export_excel", "import_excel"]
 
     def get_readonly_fields(self, request, obj=None):
         base = AuditedAdmin.readonly_fields + ("boq_number", "totals_summary")
@@ -94,6 +110,99 @@ class BOQAdmin(AuditedAdmin):
         self.message_user(
             request, f"Created {new} as a draft copy.", messages.SUCCESS
         )
+    @admin.action(
+        description="Download the selected BOQ as Excel",
+        permissions=["view"],
+    )
+    def export_excel(self, request, queryset):
+        if queryset.count() != 1:
+            self.message_user(
+                request, "Please select exactly one BOQ.", messages.ERROR
+            )
+            return None
+        boq = queryset.first()
+        response = HttpResponse(
+            export_workbook(boq),
+            content_type=(
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            ),
+        )
+        response["Content-Disposition"] = (
+            f'attachment; filename="{boq.boq_number}-rev{boq.revision}.xlsx"'
+        )
+        return response
+
+    @admin.action(
+        description="Import items from Excel into the selected BOQ",
+        permissions=["add"],
+    )
+    def import_excel(self, request, queryset):
+        if queryset.count() != 1:
+            self.message_user(
+                request, "Please select exactly one BOQ.", messages.ERROR
+            )
+            return None
+        return HttpResponseRedirect(
+            reverse("admin:boq_boq_import", args=[queryset.first().pk])
+        )
+
+    def get_urls(self):
+        custom = [
+            path(
+                "<path:object_id>/import/",
+                self.admin_site.admin_view(self.import_view),
+                name="boq_boq_import",
+            ),
+        ]
+        return custom + super().get_urls()
+
+    def import_view(self, request, object_id):
+        boq = self.get_object(request, object_id)
+        if boq is None:
+            raise Http404
+        if not request.user.has_perms(["boq.add_boqsection", "boq.add_boqitem"]):
+            raise PermissionDenied
+
+        change_url = reverse("admin:boq_boq_change", args=[boq.pk])
+        if boq.status != "draft" or boq.sections.exists():
+            self.message_user(
+                request,
+                "Items can only be imported into a draft BOQ that has no "
+                "sections yet. Create a new empty BOQ first.",
+                messages.ERROR,
+            )
+            return HttpResponseRedirect(change_url)
+
+        errors = []
+        if request.method == "POST":
+            form = BOQImportForm(request.POST, request.FILES)
+            if form.is_valid():
+                try:
+                    sections, items = import_workbook(
+                        boq, form.cleaned_data["file"], request.user
+                    )
+                except BOQImportError as exc:
+                    errors = exc.errors
+                else:
+                    self.message_user(
+                        request,
+                        f"Imported {items} items in {sections} sections.",
+                        messages.SUCCESS,
+                    )
+                    return HttpResponseRedirect(change_url)
+        else:
+            form = BOQImportForm()
+
+        context = {
+            **self.admin_site.each_context(request),
+            "opts": self.model._meta,
+            "original": boq,
+            "title": f"Import items into {boq}",
+            "form": form,
+            "errors": errors,
+            "change_url": change_url,
+        }
+        return TemplateResponse(request, "admin/boq/import.html", context)
 
     @admin.display(description="Grand total")
     def grand_total_display(self, obj):

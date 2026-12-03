@@ -1,0 +1,34 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a> &rsaquo;
+  <a href="{% url 'admin:boq_boq_changelist' %}">Bills of quantities</a> &rsaquo;
+  <a href="{{ change_url }}">{{ original }}</a> &rsaquo; Import from Excel
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>
+    Upload an Excel file (.xlsx) whose first row has these headings:
+    <strong>Section No, Section Title, Item No, Description, Unit, Quantity,
+    Rate, Provisional (Yes/No)</strong>. An Amount column is ignored, because
+    amounts are always calculated as quantity &times; rate.
+  </p>
+
+  {% if errors %}
+    <p><strong>Nothing was imported. Please fix these problems and upload again:</strong></p>
+    <ul class="errorlist">
+      {% for e in errors %}<li>{{ e }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <input type="submit" value="Import">
+    <a href="{{ change_url }}" style="margin-left: 1em">Cancel</a>
+  </form>
+</div>
+{% endblock %}
