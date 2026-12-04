@@ -31,6 +31,23 @@ ROLE_PERMISSIONS = {
         "boq.view_boqitem", "boq.add_boqitem",
         "boq.change_boqitem", "boq.delete_boqitem",
     ],
+    "Procurement Officer": [
+        "suppliers.view_supplier", "suppliers.add_supplier",
+        "suppliers.change_supplier",
+        "catalogue.view_material", "catalogue.add_material",
+        "catalogue.change_material",
+        "catalogue.view_unit", "catalogue.view_materialcategory",
+    ],
+    "Storekeeper": [
+        "catalogue.view_material", "catalogue.view_unit",
+        "catalogue.view_materialcategory",
+    ],
+    "Accountant / Finance Officer": [
+        "suppliers.view_supplier",
+        "suppliers.view_supplierbankaccount",
+        "suppliers.add_supplierbankaccount",
+        "suppliers.change_supplierbankaccount",
+    ],
 }
 
 

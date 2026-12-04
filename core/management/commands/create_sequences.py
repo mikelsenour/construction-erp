@@ -18,16 +18,22 @@ SEQUENCES = [
     ("SI", "Site instruction"),
     ("NCR", "Non-conformance report"),
     ("IPC", "Interim payment certificate"),
+    ("MAT", "Material"),
 ]
 
 
+NO_YEAR = {"MAT"}
 class Command(BaseCommand):
     help = "Create the standard document number sequences (safe to repeat)."
 
     def handle(self, *args, **options):
         for code, name in SEQUENCES:
             _, created = DocumentSequence.objects.get_or_create(
-                code=code, defaults={"name": name, "prefix": code}
+                code=code,
+                defaults={
+                    "name": name,
+                    "prefix": code,
+                    "include_year": code not in NO_YEAR,
+                    "reset_yearly": code not in NO_YEAR,
+                },
             )
-            status = "Created" if created else "Already exists"
-            self.stdout.write(f"{status}: {code} - {name}")

@@ -46,6 +46,8 @@ INSTALLED_APPS = [
     "clients",
     "projects",
     "boq",
+    "suppliers",
+    "catalogue",
 ]
 
 AUTH_USER_MODEL = "accounts.User"

@@ -13,6 +13,15 @@ from .excel import BOQImportError, export_workbook, import_workbook
 from .models import BOQ, BOQItem, BOQSection
 
 
+def _boq_is_editable(boq):
+    """Return whether a BOQ instance can still be edited."""
+    if boq is None:
+        return True
+    if hasattr(boq, "is_editable"):
+        return bool(boq.is_editable)
+    return getattr(boq, "status", None) == "draft"
+
+
 class DraftOnlyInline(admin.TabularInline):
     """Rows inside a BOQ can only be changed while the BOQ is editable."""
 
@@ -21,7 +30,7 @@ class DraftOnlyInline(admin.TabularInline):
 
     def _locked(self, obj):
         boq = self.parent_boq(obj) if obj else None
-        return boq is not None and not boq.is_editable
+        return boq is not None and not _boq_is_editable(boq)
 
     def has_add_permission(self, request, obj=None):
         return super().has_add_permission(request, obj) and not self._locked(obj)
@@ -91,7 +100,7 @@ class BOQAdmin(ApprovalAdminMixin, AuditedAdmin):
             "submitted_by", "submitted_at", "decided_by", "decided_at",
             "decision_comment", "approval_history",
         )
-        if obj and not obj.is_editable:
+        if obj and not _boq_is_editable(obj):
             return base + (
                 "project", "revision", "title",
                 "discount_percent", "contingency_percent", "vat_percent",
@@ -172,7 +181,7 @@ class BOQAdmin(ApprovalAdminMixin, AuditedAdmin):
             raise PermissionDenied
 
         change_url = reverse("admin:boq_boq_change", args=[boq.pk])
-        if not boq.is_editable or boq.sections.exists():
+        if not _boq_is_editable(boq) or boq.sections.exists():
             self.message_user(
                 request,
                 "Items can only be imported into a draft BOQ that has no "
@@ -254,9 +263,9 @@ class BOQSectionAdmin(AuditedAdmin):
         return qs.filter(boq__project__in=allowed)
 
     def has_change_permission(self, request, obj=None):
-        locked = obj is not None and not obj.boq.is_editable
+        locked = obj is not None and not _boq_is_editable(obj.boq)
         return super().has_change_permission(request, obj) and not locked
 
     def has_delete_permission(self, request, obj=None):
-        locked = obj is not None and not obj.boq.is_editable
+        locked = obj is not None and not _boq_is_editable(obj.boq)
         return super().has_delete_permission(request, obj) and not locked
