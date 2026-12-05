@@ -12,6 +12,8 @@ ROLE_PERMISSIONS = {
         "boq.view_boqsection",
         "boq.view_boqitem",
         "boq.approve_boq",
+        "requisitions.view_requisition", "requisitions.view_requisitionline",
+        "requisitions.approve_requisition",
     ],
     "Project Manager": [
         "projects.view_project", "projects.add_project", "projects.change_project",
@@ -22,6 +24,12 @@ ROLE_PERMISSIONS = {
         "boq.view_boq",
         "boq.view_boqsection",
         "boq.view_boqitem",
+        "requisitions.view_requisition", "requisitions.add_requisition",
+        "requisitions.change_requisition", "requisitions.approve_requisition",
+        "requisitions.view_requisitionline", "requisitions.add_requisitionline",
+        "requisitions.change_requisitionline", "requisitions.delete_requisitionline",
+        "catalogue.view_material", "catalogue.view_unit",
+        "catalogue.view_materialcategory",
     ],
     "Quantity Surveyor": [
         "projects.view_project",
@@ -37,16 +45,27 @@ ROLE_PERMISSIONS = {
         "catalogue.view_material", "catalogue.add_material",
         "catalogue.change_material",
         "catalogue.view_unit", "catalogue.view_materialcategory",
+        "requisitions.view_requisition", "requisitions.view_requisitionline",
     ],
     "Storekeeper": [
         "catalogue.view_material", "catalogue.view_unit",
         "catalogue.view_materialcategory",
+        "requisitions.view_requisition", "requisitions.view_requisitionline",
     ],
     "Accountant / Finance Officer": [
         "suppliers.view_supplier",
         "suppliers.view_supplierbankaccount",
         "suppliers.add_supplierbankaccount",
         "suppliers.change_supplierbankaccount",
+    ],
+    "Site Engineer / Supervisor": [
+        "projects.view_project",
+        "requisitions.view_requisition", "requisitions.add_requisition",
+        "requisitions.change_requisition",
+        "requisitions.view_requisitionline", "requisitions.add_requisitionline",
+        "requisitions.change_requisitionline", "requisitions.delete_requisitionline",
+        "catalogue.view_material", "catalogue.view_unit",
+        "catalogue.view_materialcategory",
     ],
 }
 
