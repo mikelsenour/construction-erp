@@ -19,6 +19,7 @@ SEQUENCES = [
     ("NCR", "Non-conformance report"),
     ("IPC", "Interim payment certificate"),
     ("MAT", "Material"),
+    ("ADJ", "Stock adjustment"),
 ]
 
 
