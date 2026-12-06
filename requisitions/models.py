@@ -79,6 +79,24 @@ class Requisition(ApprovableModel):
             self.requisition_number = next_document_number("REQ")
         super().save(*args, **kwargs)
 
+    def refresh_fulfilment_status(self, user):
+        """Set fulfilled / partially fulfilled from the line quantities."""
+        if self.status not in ("approved", "partially_fulfilled"):
+            return
+        lines = list(self.lines.all())
+        if not lines:
+            return
+        if all(line.fulfilled_quantity >= line.quantity for line in lines):
+            new_status = "fulfilled"
+        elif any(line.fulfilled_quantity > 0 for line in lines):
+            new_status = "partially_fulfilled"
+        else:
+            return
+        if new_status != self.status:
+            self.status = new_status
+            self.updated_by = user
+            self.save()
+
     def __str__(self):
         return f"{self.requisition_number} - {self.project.project_number}"
 
@@ -92,6 +110,9 @@ class RequisitionLine(AuditedModel):
         max_digits=14, decimal_places=3,
         validators=[MinValueValidator(Decimal("0.001"))],
     )
+    fulfilled_quantity = models.DecimalField(
+        max_digits=14, decimal_places=3, default=0, editable=False
+    )
     remarks = models.CharField(max_length=200, blank=True)
 
     class Meta:
@@ -101,5 +122,12 @@ class RequisitionLine(AuditedModel):
         if self.material_id and not self.material.is_active:
             raise ValidationError({"material": "This material is no longer active."})
 
+    @property
+    def remaining_quantity(self):
+        return self.quantity - self.fulfilled_quantity
+
     def __str__(self):
-        return f"{self.material.name} x {self.quantity}"
+        return (
+            f"{self.requisition.requisition_number} | {self.material.name} "
+            f"| remaining {self.remaining_quantity:,.3f}"
+        )

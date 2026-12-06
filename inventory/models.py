@@ -4,6 +4,8 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
+from django.core.validators import MinValueValidator
+from requisitions.models import Requisition, RequisitionLine
 
 from catalogue.models import Material
 from core.models import ApprovableModel, ApprovalError, AuditedModel
@@ -216,3 +218,159 @@ class AdjustmentLine(AuditedModel):
 
     def __str__(self):
         return f"{self.material.name} {self.quantity_change}"
+class IssueError(Exception):
+    pass
+
+
+class MaterialIssue(AuditedModel):
+    STATUS = [("draft", "Draft"), ("issued", "Issued")]
+
+    issue_number = models.CharField(max_length=30, unique=True, editable=False)
+    requisition = models.ForeignKey(
+        Requisition, on_delete=models.PROTECT, related_name="issues"
+    )
+    store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="issues")
+    issue_date = models.DateField(default=timezone.localdate)
+    recipient_name = models.CharField("Received by", max_length=150)
+    remarks = models.CharField(max_length=200, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS, default="draft")
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, editable=False,
+        on_delete=models.PROTECT, related_name="+",
+    )
+    issued_at = models.DateTimeField(null=True, blank=True, editable=False)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Material issue note"
+        permissions = [("post_materialissue", "Can post (issue) material issue notes")]
+
+    @property
+    def is_editable(self):
+        return self.status == "draft"
+
+    @property
+    def total_cost(self):
+        return sum((line.amount for line in self.lines.all()), Decimal("0"))
+
+    def clean(self):
+        errors = {}
+        if self.status == "draft":
+            if self.requisition_id and self.requisition.status not in (
+                "approved", "partially_fulfilled",
+            ):
+                errors["requisition"] = "Only an approved requisition can be issued against."
+            if self.store_id and not self.store.is_active:
+                errors["store"] = "This store is not active."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not self.issue_number:
+            self.issue_number = next_document_number("MIN")
+        super().save(*args, **kwargs)
+
+    def post(self, user):
+        """Issue the materials: reduce stock and record costs. All or nothing."""
+        from .services import StockError, post_movement
+
+        with transaction.atomic():
+            issue = MaterialIssue.objects.select_for_update().get(pk=self.pk)
+            if issue.status != "draft":
+                raise IssueError("This issue note has already been issued.")
+            requisition = Requisition.objects.select_for_update().get(
+                pk=issue.requisition_id
+            )
+            if requisition.status not in ("approved", "partially_fulfilled"):
+                raise IssueError("The requisition is not open for issuing.")
+            lines = list(issue.lines.all())
+            if not lines:
+                raise IssueError("Add at least one line before issuing.")
+
+            for line in lines:
+                req_line = RequisitionLine.objects.select_for_update().get(
+                    pk=line.requisition_line_id
+                )
+                name = req_line.material.name
+                if req_line.requisition_id != requisition.pk:
+                    raise IssueError(
+                        f"{name} is not on requisition {requisition.requisition_number}."
+                    )
+                remaining = req_line.quantity - req_line.fulfilled_quantity
+                if line.quantity > remaining:
+                    raise IssueError(
+                        f"{name}: only {remaining:,.3f} is still to be issued "
+                        f"on this requisition."
+                    )
+                try:
+                    movement = post_movement(
+                        store=issue.store,
+                        material=req_line.material,
+                        movement_type="issue",
+                        quantity=line.quantity,
+                        user=user,
+                        project=requisition.project,
+                        movement_date=issue.issue_date,
+                        document_type="MIN",
+                        document_number=issue.issue_number,
+                        remarks=f"Issued to {issue.recipient_name}",
+                    )
+                except StockError as exc:
+                    raise IssueError(str(exc))
+
+                line.unit_cost = movement.unit_cost
+                line.updated_by = user
+                line.save(update_fields=["unit_cost", "updated_by", "updated_at"])
+                req_line.fulfilled_quantity += line.quantity
+                req_line.updated_by = user
+                req_line.save(
+                    update_fields=["fulfilled_quantity", "updated_by", "updated_at"]
+                )
+
+            issue.status = "issued"
+            issue.issued_by = user
+            issue.issued_at = timezone.now()
+            issue.updated_by = user
+            issue.save()
+            requisition.refresh_fulfilment_status(user)
+
+    def __str__(self):
+        return f"{self.issue_number} - {self.requisition.requisition_number}"
+
+
+class MaterialIssueLine(AuditedModel):
+    issue = models.ForeignKey(
+        MaterialIssue, on_delete=models.CASCADE, related_name="lines"
+    )
+    requisition_line = models.ForeignKey(
+        RequisitionLine, on_delete=models.PROTECT, related_name="issue_lines"
+    )
+    quantity = models.DecimalField(
+        max_digits=14, decimal_places=3,
+        validators=[MinValueValidator(Decimal("0.001"))],
+    )
+    unit_cost = models.DecimalField(
+        "Cost per unit at issue", max_digits=14, decimal_places=4,
+        default=0, editable=False,
+    )
+
+    class Meta:
+        unique_together = ("issue", "requisition_line")
+
+    @property
+    def material(self):
+        return self.requisition_line.material
+
+    @property
+    def amount(self):
+        return (self.quantity * self.unit_cost).quantize(Decimal("0.01"))
+
+    def clean(self):
+        if self.issue_id and self.requisition_line_id:
+            if self.requisition_line.requisition_id != self.issue.requisition_id:
+                raise ValidationError(
+                    {"requisition_line": "This line is not on the issue note's requisition."}
+                )
+
+    def __str__(self):
+        return f"{self.requisition_line.material.name} x {self.quantity}"

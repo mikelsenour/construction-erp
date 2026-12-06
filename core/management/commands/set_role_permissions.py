@@ -17,6 +17,7 @@ ROLE_PERMISSIONS = {
         "inventory.view_store", "inventory.view_stockbalance",
         "inventory.view_stockmovement", "inventory.view_stockadjustment",
         "inventory.view_adjustmentline", "inventory.approve_stockadjustment",
+        "inventory.view_materialissue", "inventory.view_materialissueline",
     ],
     "Project Manager": [
         "projects.view_project", "projects.add_project", "projects.change_project",
@@ -34,6 +35,7 @@ ROLE_PERMISSIONS = {
         "catalogue.view_material", "catalogue.view_unit",
         "catalogue.view_materialcategory",
         "inventory.view_store", "inventory.view_stockbalance",
+        "inventory.view_materialissue", "inventory.view_materialissueline",
     ],
     "Quantity Surveyor": [
         "projects.view_project",
@@ -51,6 +53,7 @@ ROLE_PERMISSIONS = {
         "catalogue.view_unit", "catalogue.view_materialcategory",
         "requisitions.view_requisition", "requisitions.view_requisitionline",
         "inventory.view_store", "inventory.view_stockbalance",
+        "inventory.view_materialissue", "inventory.view_materialissueline",
     ],
     "Storekeeper": [
         "catalogue.view_material", "catalogue.view_unit",
@@ -62,6 +65,10 @@ ROLE_PERMISSIONS = {
         "inventory.change_stockadjustment",
         "inventory.view_adjustmentline", "inventory.add_adjustmentline",
         "inventory.change_adjustmentline", "inventory.delete_adjustmentline",
+        "inventory.view_materialissue", "inventory.add_materialissue",
+        "inventory.change_materialissue", "inventory.post_materialissue",
+        "inventory.view_materialissueline", "inventory.add_materialissueline",
+        "inventory.change_materialissueline", "inventory.delete_materialissueline",
     ],
     "Accountant / Finance Officer": [
         "suppliers.view_supplier",
@@ -71,6 +78,7 @@ ROLE_PERMISSIONS = {
         "inventory.view_stockbalance", "inventory.view_stockmovement",
         "inventory.view_stockadjustment", "inventory.view_adjustmentline",
         "inventory.approve_stockadjustment",
+        "inventory.view_materialissue", "inventory.view_materialissueline",
     ],
     "Site Engineer / Supervisor": [
         "projects.view_project",

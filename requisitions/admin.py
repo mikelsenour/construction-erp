@@ -1,6 +1,8 @@
 from django.contrib import admin
+from django.db.models import Sum
 
 from core.admin import ApprovalAdminMixin, AuditedAdmin
+from inventory.models import StockBalance  # adjust app path if StockBalance lives elsewhere
 from projects.access import projects_for_user
 
 from .access import requisitions_for_user
@@ -10,13 +12,25 @@ from .models import Requisition, RequisitionLine
 class RequisitionLineInline(admin.TabularInline):
     model = RequisitionLine
     extra = 3
-    fields = ("material", "quantity", "unit_display", "remarks")
-    readonly_fields = ("unit_display",)
+    fields = (
+        "material", "quantity", "unit_display",
+        "fulfilled_quantity", "stock_on_hand", "remarks",
+    )
+    readonly_fields = ("unit_display", "fulfilled_quantity", "stock_on_hand")
     autocomplete_fields = ("material",)
 
     @admin.display(description="Unit")
     def unit_display(self, obj):
         return obj.material.unit.code if obj.pk else "-"
+
+    @admin.display(description="Stock on hand (all stores)")
+    def stock_on_hand(self, obj):
+        if not obj.pk:
+            return "-"
+        total = StockBalance.objects.filter(material=obj.material).aggregate(
+            t=Sum("quantity")
+        )["t"]
+        return f"{total or 0:,.3f}"
 
     def _locked(self, obj):
         return obj is not None and not obj.is_editable
