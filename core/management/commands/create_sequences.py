@@ -20,6 +20,8 @@ SEQUENCES = [
     ("IPC", "Interim payment certificate"),
     ("MAT", "Material"),
     ("ADJ", "Stock adjustment"),
+    ("TRF", "Store transfer"),
+    ("RTN", "Material return"),
 ]
 
 

@@ -194,3 +194,165 @@ class MaterialIssueAdmin(AuditedAdmin):
                 done += 1
         if done:
             self.message_user(request, f"{done} issue note(s) issued.", messages.SUCCESS)
+from .models import (
+    MaterialReturn, ReturnError, ReturnLine, StoreTransfer, TransferError,
+    TransferLine,
+)
+
+
+class LockableInlineMixin:
+    """Inline rows can be added, changed or deleted only while the parent is a draft."""
+
+    def _is_draft(self, obj):
+        return obj is None or obj.status == "draft"
+
+    def has_add_permission(self, request, obj=None):
+        return super().has_add_permission(request, obj) and self._is_draft(obj)
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and self._is_draft(obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return super().has_delete_permission(request, obj) and self._is_draft(obj)
+
+
+class TransferLineInline(admin.TabularInline):
+    model = TransferLine
+    extra = 3
+    fields = ("material", "quantity", "received_quantity", "unit_cost")
+    autocomplete_fields = ("material",)
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj is None or obj.status == "draft":
+            return ("received_quantity", "unit_cost")
+        if obj.status == "in_transit":
+            return ("material", "quantity", "unit_cost")
+        return ("material", "quantity", "received_quantity", "unit_cost")
+
+    def has_add_permission(self, request, obj=None):
+        return super().has_add_permission(request, obj) and (
+            obj is None or obj.status == "draft"
+        )
+
+    def has_delete_permission(self, request, obj=None):
+        return super().has_delete_permission(request, obj) and (
+            obj is None or obj.status == "draft"
+        )
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and (
+            obj is None or obj.status in ("draft", "in_transit")
+        )
+
+
+@admin.register(StoreTransfer)
+class StoreTransferAdmin(AuditedAdmin):
+    list_display = (
+        "transfer_number", "from_store", "to_store", "transfer_date",
+        "status", "shortage_display",
+    )
+    list_filter = ("status", "from_store", "to_store")
+    search_fields = ("transfer_number", "remarks")
+    inlines = [TransferLineInline]
+    actions = ["dispatch_selected", "receive_selected"]
+
+    def get_readonly_fields(self, request, obj=None):
+        base = AuditedAdmin.readonly_fields + (
+            "transfer_number", "status", "dispatched_by", "dispatched_at",
+            "received_by", "received_at",
+        )
+        if obj is None or obj.status == "draft":
+            return base + ("receipt_remarks",)
+        if obj.status == "in_transit":
+            return base + ("from_store", "to_store", "transfer_date", "remarks")
+        return base + (
+            "from_store", "to_store", "transfer_date", "remarks", "receipt_remarks",
+        )
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name in ("from_store", "to_store"):
+            kwargs["queryset"] = Store.objects.filter(is_active=True)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    @admin.display(description="Shortage")
+    def shortage_display(self, obj):
+        short = obj.shortage_quantity
+        return f"{short:,.3f}" if short else "-"
+
+    def has_dispatch_permission(self, request):
+        return request.user.has_perm("inventory.dispatch_storetransfer")
+
+    def has_receive_permission(self, request):
+        return request.user.has_perm("inventory.receive_storetransfer")
+
+    def _run(self, request, queryset, method, done_text):
+        done = 0
+        for transfer in queryset:
+            try:
+                getattr(transfer, method)(request.user)
+            except TransferError as exc:
+                self.message_user(request, f"{transfer}: {exc}", messages.ERROR)
+            else:
+                done += 1
+        if done:
+            self.message_user(request, f"{done} transfer(s) {done_text}.", messages.SUCCESS)
+
+    @admin.action(description="Dispatch selected (removes stock from sending store)",
+                  permissions=["dispatch"])
+    def dispatch_selected(self, request, queryset):
+        self._run(request, queryset, "dispatch", "dispatched")
+
+    @admin.action(description="Receive selected (adds stock to receiving store)",
+                  permissions=["receive"])
+    def receive_selected(self, request, queryset):
+        self._run(request, queryset, "receive", "received")
+
+
+class ReturnLineInline(LockableInlineMixin, admin.TabularInline):
+    model = ReturnLine
+    extra = 3
+    fields = ("material", "quantity", "unit_cost")
+    readonly_fields = ("unit_cost",)
+    autocomplete_fields = ("material",)
+
+
+@admin.register(MaterialReturn)
+class MaterialReturnAdmin(AuditedAdmin):
+    list_display = (
+        "return_number", "project", "store", "return_date",
+        "returned_by_name", "status",
+    )
+    list_filter = ("status", "store")
+    search_fields = ("return_number", "project__project_number", "returned_by_name")
+    inlines = [ReturnLineInline]
+    actions = ["post_return"]
+
+    def get_readonly_fields(self, request, obj=None):
+        base = AuditedAdmin.readonly_fields + (
+            "return_number", "status", "posted_by", "posted_at",
+        )
+        if obj and obj.status != "draft":
+            return base + ("project", "store", "return_date", "returned_by_name", "remarks")
+        return base
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "store":
+            kwargs["queryset"] = Store.objects.filter(is_active=True)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def has_post_permission(self, request):
+        return request.user.has_perm("inventory.post_materialreturn")
+
+    @admin.action(description="Post selected returns (adds stock back - final)",
+                  permissions=["post"])
+    def post_return(self, request, queryset):
+        done = 0
+        for ret in queryset:
+            try:
+                ret.post(request.user)
+            except ReturnError as exc:
+                self.message_user(request, f"{ret}: {exc}", messages.ERROR)
+            else:
+                done += 1
+        if done:
+            self.message_user(request, f"{done} return(s) posted.", messages.SUCCESS)

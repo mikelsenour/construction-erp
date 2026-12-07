@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 from django.core.validators import MinValueValidator
 from requisitions.models import Requisition, RequisitionLine
@@ -374,3 +374,309 @@ class MaterialIssueLine(AuditedModel):
 
     def __str__(self):
         return f"{self.requisition_line.material.name} x {self.quantity}"
+class TransferError(Exception):
+    pass
+
+
+class ReturnError(Exception):
+    pass
+
+
+class StoreTransfer(AuditedModel):
+    STATUS = [
+        ("draft", "Draft"),
+        ("in_transit", "In transit"),
+        ("received", "Received"),
+    ]
+
+    transfer_number = models.CharField(max_length=30, unique=True, editable=False)
+    from_store = models.ForeignKey(
+        Store, on_delete=models.PROTECT, related_name="transfers_out"
+    )
+    to_store = models.ForeignKey(
+        Store, on_delete=models.PROTECT, related_name="transfers_in"
+    )
+    transfer_date = models.DateField(default=timezone.localdate)
+    remarks = models.CharField(max_length=200, blank=True)
+    status = models.CharField(max_length=12, choices=STATUS, default="draft")
+    dispatched_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, editable=False,
+        on_delete=models.PROTECT, related_name="+",
+    )
+    dispatched_at = models.DateTimeField(null=True, blank=True, editable=False)
+    received_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, editable=False,
+        on_delete=models.PROTECT, related_name="+",
+    )
+    received_at = models.DateTimeField(null=True, blank=True, editable=False)
+    receipt_remarks = models.CharField(
+        max_length=200, blank=True,
+        help_text="Required if less arrived than was sent.",
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+        permissions = [
+            ("dispatch_storetransfer", "Can dispatch store transfers"),
+            ("receive_storetransfer", "Can receive store transfers"),
+        ]
+
+    def clean(self):
+        errors = {}
+        if self.from_store_id and self.to_store_id:
+            if self.from_store_id == self.to_store_id:
+                errors["to_store"] = "The two stores must be different."
+        if self.status == "draft":
+            if self.from_store_id and not self.from_store.is_active:
+                errors["from_store"] = "This store is not active."
+            if self.to_store_id and not self.to_store.is_active:
+                errors["to_store"] = "This store is not active."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not self.transfer_number:
+            self.transfer_number = next_document_number("TRF")
+        super().save(*args, **kwargs)
+
+    @property
+    def shortage_quantity(self):
+        if self.status != "received":
+            return Decimal("0")
+        return sum(
+            (line.quantity - (line.received_quantity or 0) for line in self.lines.all()),
+            Decimal("0"),
+        )
+
+    def dispatch(self, user):
+        from .services import StockError, post_movement
+
+        with transaction.atomic():
+            transfer = StoreTransfer.objects.select_for_update().get(pk=self.pk)
+            if transfer.status != "draft":
+                raise TransferError("This transfer has already been dispatched.")
+            lines = list(transfer.lines.select_related("material"))
+            if not lines:
+                raise TransferError("Add at least one line before dispatching.")
+            for line in lines:
+                try:
+                    movement = post_movement(
+                        store=transfer.from_store,
+                        material=line.material,
+                        movement_type="transfer_out",
+                        quantity=line.quantity,
+                        user=user,
+                        movement_date=transfer.transfer_date,
+                        document_type="TRF",
+                        document_number=transfer.transfer_number,
+                        remarks=f"To {transfer.to_store.code}",
+                    )
+                except StockError as exc:
+                    raise TransferError(str(exc))
+                line.unit_cost = movement.unit_cost
+                line.updated_by = user
+                line.save(update_fields=["unit_cost", "updated_by", "updated_at"])
+            transfer.status = "in_transit"
+            transfer.dispatched_by = user
+            transfer.dispatched_at = timezone.now()
+            transfer.updated_by = user
+            transfer.save()
+
+    def receive(self, user):
+        from .services import StockError, post_movement
+
+        with transaction.atomic():
+            transfer = StoreTransfer.objects.select_for_update().get(pk=self.pk)
+            if transfer.status != "in_transit":
+                raise TransferError("Only a transfer that is in transit can be received.")
+            lines = list(transfer.lines.select_related("material"))
+            short = False
+            for line in lines:
+                name = line.material.name
+                if line.received_quantity is None:
+                    raise TransferError(
+                        f"Enter the received quantity for {name} (0 if none arrived)."
+                    )
+                if line.received_quantity < 0 or line.received_quantity > line.quantity:
+                    raise TransferError(
+                        f"{name}: the received quantity must be between 0 and {line.quantity:,.3f}."
+                    )
+                if line.received_quantity < line.quantity:
+                    short = True
+            if short and not transfer.receipt_remarks.strip():
+                raise TransferError(
+                    "Some items arrived short. Please explain in the receipt remarks."
+                )
+            for line in lines:
+                if line.received_quantity > 0:
+                    try:
+                        post_movement(
+                            store=transfer.to_store,
+                            material=line.material,
+                            movement_type="transfer_in",
+                            quantity=line.received_quantity,
+                            unit_cost=line.unit_cost,
+                            user=user,
+                            movement_date=timezone.localdate(),
+                            document_type="TRF",
+                            document_number=transfer.transfer_number,
+                            remarks=f"From {transfer.from_store.code}",
+                        )
+                    except StockError as exc:
+                        raise TransferError(str(exc))
+            transfer.status = "received"
+            transfer.received_by = user
+            transfer.received_at = timezone.now()
+            transfer.updated_by = user
+            transfer.save()
+
+    def __str__(self):
+        return f"{self.transfer_number} ({self.from_store.code} to {self.to_store.code})"
+
+
+class TransferLine(AuditedModel):
+    transfer = models.ForeignKey(
+        StoreTransfer, on_delete=models.CASCADE, related_name="lines"
+    )
+    material = models.ForeignKey(Material, on_delete=models.PROTECT, related_name="+")
+    quantity = models.DecimalField(
+        "Quantity sent", max_digits=14, decimal_places=3,
+        validators=[MinValueValidator(Decimal("0.001"))],
+    )
+    received_quantity = models.DecimalField(
+        max_digits=14, decimal_places=3, null=True, blank=True,
+    )
+    unit_cost = models.DecimalField(
+        max_digits=14, decimal_places=4, default=0, editable=False
+    )
+
+    class Meta:
+        unique_together = ("transfer", "material")
+
+    def clean(self):
+        if self.material_id and not self.material.is_active:
+            raise ValidationError({"material": "This material is no longer active."})
+
+    def __str__(self):
+        return f"{self.material.name} x {self.quantity}"
+
+
+class MaterialReturn(AuditedModel):
+    STATUS = [("draft", "Draft"), ("posted", "Posted")]
+
+    return_number = models.CharField(max_length=30, unique=True, editable=False)
+    project = models.ForeignKey(
+        Project, on_delete=models.PROTECT, related_name="material_returns"
+    )
+    store = models.ForeignKey(
+        Store, on_delete=models.PROTECT, related_name="returns",
+        verbose_name="Return to store",
+    )
+    return_date = models.DateField(default=timezone.localdate)
+    returned_by_name = models.CharField("Returned by", max_length=150)
+    remarks = models.CharField(max_length=200, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS, default="draft")
+    posted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, editable=False,
+        on_delete=models.PROTECT, related_name="+",
+    )
+    posted_at = models.DateTimeField(null=True, blank=True, editable=False)
+
+    class Meta:
+        ordering = ["-created_at"]
+        permissions = [("post_materialreturn", "Can post material returns")]
+
+    @property
+    def is_editable(self):
+        return self.status == "draft"
+
+    def clean(self):
+        if self.status == "draft" and self.store_id and not self.store.is_active:
+            raise ValidationError({"store": "This store is not active."})
+
+    def save(self, *args, **kwargs):
+        if not self.return_number:
+            self.return_number = next_document_number("RTN")
+        super().save(*args, **kwargs)
+
+    def post(self, user):
+        from .services import StockError, post_movement
+
+        with transaction.atomic():
+            ret = MaterialReturn.objects.select_for_update().get(pk=self.pk)
+            if ret.status != "draft":
+                raise ReturnError("This return has already been posted.")
+            Project.objects.select_for_update().get(pk=ret.project_id)
+            lines = list(ret.lines.select_related("material"))
+            if not lines:
+                raise ReturnError("Add at least one line before posting.")
+
+            for line in lines:
+                name = line.material.name
+                history = StockMovement.objects.filter(
+                    project=ret.project, material=line.material,
+                    movement_type__in=("issue", "return"),
+                )
+                net_issued = -sum((m.quantity for m in history), Decimal("0"))
+                if line.quantity > net_issued:
+                    raise ReturnError(
+                        f"{name}: only {max(net_issued, Decimal('0')):,.3f} has been "
+                        f"issued to this project and not yet returned."
+                    )
+                issues = [m for m in history if m.movement_type == "issue"]
+                issued_qty = -sum((m.quantity for m in issues), Decimal("0"))
+                issued_value = -sum((m.quantity * m.unit_cost for m in issues), Decimal("0"))
+                cost = (issued_value / issued_qty).quantize(Decimal("0.0001"))
+                try:
+                    post_movement(
+                        store=ret.store,
+                        material=line.material,
+                        movement_type="return",
+                        quantity=line.quantity,
+                        unit_cost=cost,
+                        user=user,
+                        project=ret.project,
+                        movement_date=ret.return_date,
+                        document_type="RTN",
+                        document_number=ret.return_number,
+                        remarks=f"Returned by {ret.returned_by_name}",
+                    )
+                except StockError as exc:
+                    raise ReturnError(str(exc))
+                line.unit_cost = cost
+                line.updated_by = user
+                line.save(update_fields=["unit_cost", "updated_by", "updated_at"])
+
+            ret.status = "posted"
+            ret.posted_by = user
+            ret.posted_at = timezone.now()
+            ret.updated_by = user
+            ret.save()
+
+    def __str__(self):
+        return f"{self.return_number} - {self.project.project_number}"
+
+
+class ReturnLine(AuditedModel):
+    material_return = models.ForeignKey(
+        MaterialReturn, on_delete=models.CASCADE, related_name="lines"
+    )
+    material = models.ForeignKey(Material, on_delete=models.PROTECT, related_name="+")
+    quantity = models.DecimalField(
+        max_digits=14, decimal_places=3,
+        validators=[MinValueValidator(Decimal("0.001"))],
+    )
+    unit_cost = models.DecimalField(
+        "Credit per unit", max_digits=14, decimal_places=4,
+        default=0, editable=False,
+    )
+
+    class Meta:
+        unique_together = ("material_return", "material")
+
+    def clean(self):
+        if self.material_id and not self.material.is_active:
+            raise ValidationError({"material": "This material is no longer active."})
+
+    def __str__(self):
+        return f"{self.material.name} x {self.quantity}"

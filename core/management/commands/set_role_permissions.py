@@ -18,6 +18,8 @@ ROLE_PERMISSIONS = {
         "inventory.view_stockmovement", "inventory.view_stockadjustment",
         "inventory.view_adjustmentline", "inventory.approve_stockadjustment",
         "inventory.view_materialissue", "inventory.view_materialissueline",
+        "inventory.view_storetransfer", "inventory.view_transferline",
+        "inventory.view_materialreturn", "inventory.view_returnline",
     ],
     "Project Manager": [
         "projects.view_project", "projects.add_project", "projects.change_project",
@@ -36,6 +38,8 @@ ROLE_PERMISSIONS = {
         "catalogue.view_materialcategory",
         "inventory.view_store", "inventory.view_stockbalance",
         "inventory.view_materialissue", "inventory.view_materialissueline",
+        "inventory.view_storetransfer", "inventory.view_transferline",
+        "inventory.view_materialreturn", "inventory.view_returnline",
     ],
     "Quantity Surveyor": [
         "projects.view_project",
@@ -54,6 +58,8 @@ ROLE_PERMISSIONS = {
         "requisitions.view_requisition", "requisitions.view_requisitionline",
         "inventory.view_store", "inventory.view_stockbalance",
         "inventory.view_materialissue", "inventory.view_materialissueline",
+        "inventory.view_storetransfer", "inventory.view_transferline",
+        "inventory.view_materialreturn", "inventory.view_returnline",
     ],
     "Storekeeper": [
         "catalogue.view_material", "catalogue.view_unit",
@@ -69,6 +75,15 @@ ROLE_PERMISSIONS = {
         "inventory.change_materialissue", "inventory.post_materialissue",
         "inventory.view_materialissueline", "inventory.add_materialissueline",
         "inventory.change_materialissueline", "inventory.delete_materialissueline",
+        "inventory.view_storetransfer", "inventory.add_storetransfer",
+        "inventory.change_storetransfer", "inventory.dispatch_storetransfer",
+        "inventory.receive_storetransfer",
+        "inventory.view_transferline", "inventory.add_transferline",
+        "inventory.change_transferline", "inventory.delete_transferline",
+        "inventory.view_materialreturn", "inventory.add_materialreturn",
+        "inventory.change_materialreturn", "inventory.post_materialreturn",
+        "inventory.view_returnline", "inventory.add_returnline",
+        "inventory.change_returnline", "inventory.delete_returnline",
     ],
     "Accountant / Finance Officer": [
         "suppliers.view_supplier",
@@ -79,6 +94,8 @@ ROLE_PERMISSIONS = {
         "inventory.view_stockadjustment", "inventory.view_adjustmentline",
         "inventory.approve_stockadjustment",
         "inventory.view_materialissue", "inventory.view_materialissueline",
+        "inventory.view_storetransfer", "inventory.view_transferline",
+        "inventory.view_materialreturn", "inventory.view_returnline",
     ],
     "Site Engineer / Supervisor": [
         "projects.view_project",
