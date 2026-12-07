@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "catalogue",
     "requisitions",
     "inventory",
+    "procurement"
 ]
 
 AUTH_USER_MODEL = "accounts.User"

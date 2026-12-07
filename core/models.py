@@ -4,6 +4,7 @@ from django.db import models, transaction
 from django.utils import timezone
 from simple_history.models import HistoricalRecords
 
+
 class AuditedModel(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -21,6 +22,8 @@ class AuditedModel(models.Model):
 
     class Meta:
         abstract = True
+
+
 class ApprovalError(Exception):
     pass
 
@@ -70,6 +73,7 @@ class ApprovableModel(AuditedModel):
     decision_comment = models.TextField(blank=True, editable=False)
 
     approval_permission = None
+    submit_from = ("draft", "rejected")
 
     class Meta:
         abstract = True
@@ -95,8 +99,8 @@ class ApprovableModel(AuditedModel):
 
     @transaction.atomic
     def submit(self, user):
-        if self.status not in ("draft", "rejected"):
-            raise ApprovalError("Only a draft or rejected document can be submitted.")
+        if self.status not in self.submit_from:
+            raise ApprovalError("This document cannot be submitted in its current state.")
         self.status = "submitted"
         self.submitted_by = user
         self.submitted_at = timezone.now()
@@ -131,6 +135,7 @@ class ApprovableModel(AuditedModel):
         self.save()
         self._record("rejected", user, comment)
 
+
 class Company(AuditedModel):
     MONTHS = [
         (1, "January"), (2, "February"), (3, "March"), (4, "April"),
@@ -152,6 +157,15 @@ class Company(AuditedModel):
     financial_year_start_month = models.PositiveSmallIntegerField(
         choices=MONTHS, default=1
     )
+    quotation_threshold = models.DecimalField(
+        "Quotation required from order value of",
+        max_digits=14, decimal_places=2, default=100000,
+        help_text="Purchases at or above this value need a quotation comparison.",
+    )
+    minimum_quotations = models.PositiveSmallIntegerField(
+        default=3,
+        help_text="Fewer complete quotations than this need a written explanation.",
+    )
 
     class Meta:
         verbose_name = "Company profile"
@@ -159,6 +173,8 @@ class Company(AuditedModel):
 
     def __str__(self):
         return self.name
+
+
 class DocumentSequence(models.Model):
     code = models.CharField(max_length=10, unique=True)
     name = models.CharField(max_length=100)
