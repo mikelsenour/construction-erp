@@ -1,3 +1,5 @@
+from django.utils import timezone
+from procurement.models import PurchaseOrder
 from django.contrib import admin, messages
 
 from core.admin import ApprovalAdminMixin, AuditedAdmin
@@ -6,7 +8,7 @@ from requisitions.models import Requisition, RequisitionLine
 
 from .models import (
     AdjustmentLine, IssueError, MaterialIssue, MaterialIssueLine,
-    StockAdjustment, StockBalance, StockMovement, Store,
+    StockAdjustment, StockBalance, StockMovement, Store,GoodsReceivedNote, GRNError, GRNLine, SupplierClaim,
 )
 
 
@@ -356,3 +358,122 @@ class MaterialReturnAdmin(AuditedAdmin):
                 done += 1
         if done:
             self.message_user(request, f"{done} return(s) posted.", messages.SUCCESS)
+
+class GRNLineInline(admin.TabularInline):
+    model = GRNLine
+    extra = 0
+    fields = (
+        "po_line", "ordered_display", "still_due_display",
+        "delivered_quantity", "accepted_quantity", "rejected_display",
+        "rejection_reason", "notes",
+    )
+    readonly_fields = (
+        "po_line", "ordered_display", "still_due_display", "rejected_display",
+    )
+
+    @admin.display(description="Ordered")
+    def ordered_display(self, obj):
+        return f"{obj.po_line.quantity:,.3f}" if obj.pk else "-"
+
+    @admin.display(description="Still due")
+    def still_due_display(self, obj):
+        if not obj.pk:
+            return "-"
+        due = obj.po_line.quantity - obj.po_line.received_quantity
+        return f"{due:,.3f}"
+
+    @admin.display(description="Rejected")
+    def rejected_display(self, obj):
+        return f"{obj.rejected_quantity:,.3f}" if obj.pk else "-"
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and (
+            obj is None or obj.is_editable
+        )
+
+
+@admin.register(GoodsReceivedNote)
+class GoodsReceivedNoteAdmin(AuditedAdmin):
+    list_display = (
+        "grn_number", "purchase_order", "store", "received_date",
+        "delivery_note_number", "status",
+    )
+    list_filter = ("status", "store")
+    search_fields = (
+        "grn_number", "purchase_order__po_number", "delivery_note_number",
+        "supplier_invoice_number",
+    )
+    inlines = [GRNLineInline]
+    actions = ["post_grn"]
+
+    def get_readonly_fields(self, request, obj=None):
+        base = AuditedAdmin.readonly_fields + (
+            "grn_number", "status", "posted_by", "posted_at",
+        )
+        if obj is None:
+            return base
+        if obj.status != "draft":
+            return base + (
+                "purchase_order", "store", "received_date", "delivery_note_number",
+                "supplier_invoice_number", "inspection_done", "remarks",
+            )
+        return base + ("purchase_order",)
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "purchase_order":
+            kwargs["queryset"] = PurchaseOrder.objects.filter(
+                status__in=["issued", "acknowledged", "partially_delivered"]
+            )
+        elif db_field.name == "store":
+            kwargs["queryset"] = Store.objects.filter(is_active=True)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def has_post_permission(self, request):
+        return request.user.has_perm("inventory.post_goodsreceivednote")
+
+    @admin.action(description="Post selected notes (adds accepted stock - final)",
+                  permissions=["post"])
+    def post_grn(self, request, queryset):
+        done = 0
+        for grn in queryset:
+            try:
+                grn.post(request.user)
+            except GRNError as exc:
+                self.message_user(request, f"{grn}: {exc}", messages.ERROR)
+            else:
+                done += 1
+        if done:
+            self.message_user(request, f"{done} note(s) posted.", messages.SUCCESS)
+
+
+@admin.register(SupplierClaim)
+class SupplierClaimAdmin(AuditedAdmin):
+    list_display = (
+        "created_at", "supplier", "grn", "material", "quantity", "reason", "status",
+    )
+    list_filter = ("status", "reason", "supplier")
+    search_fields = ("supplier__name", "material__name", "grn__grn_number")
+
+    def get_readonly_fields(self, request, obj=None):
+        return AuditedAdmin.readonly_fields + (
+            "supplier", "grn", "material", "quantity", "reason", "notes",
+            "resolved_by", "resolved_at",
+        )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        if obj.status == "resolved" and not obj.resolved_at:
+            obj.resolved_by = request.user
+            obj.resolved_at = timezone.now()
+        super().save_model(request, obj, form, change)

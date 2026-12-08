@@ -25,6 +25,8 @@ ROLE_PERMISSIONS = {
         "procurement.view_quotationline", "procurement.approve_rfq",
         "procurement.view_purchaseorder", "procurement.view_poline",
         "procurement.approve_purchaseorder", "procurement.cancel_purchaseorder",
+        "inventory.view_goodsreceivednote", "inventory.view_grnline",
+        "inventory.view_supplierclaim",
     ],
     "Project Manager": [
         "projects.view_project", "projects.add_project", "projects.change_project",
@@ -46,6 +48,8 @@ ROLE_PERMISSIONS = {
         "inventory.view_storetransfer", "inventory.view_transferline",
         "inventory.view_materialreturn", "inventory.view_returnline",
         "procurement.view_purchaseorder", "procurement.view_poline",
+        "inventory.view_goodsreceivednote", "inventory.view_grnline",
+        "inventory.view_supplierclaim",
     ],
     "Quantity Surveyor": [
         "projects.view_project",
@@ -79,6 +83,8 @@ ROLE_PERMISSIONS = {
         "procurement.cancel_purchaseorder",
         "procurement.view_poline", "procurement.add_poline",
         "procurement.change_poline", "procurement.delete_poline",
+        "inventory.view_goodsreceivednote", "inventory.view_grnline",
+        "inventory.view_supplierclaim", "inventory.change_supplierclaim",
     ],
     "Storekeeper": [
         "catalogue.view_material", "catalogue.view_unit",
@@ -104,6 +110,10 @@ ROLE_PERMISSIONS = {
         "inventory.view_returnline", "inventory.add_returnline",
         "inventory.change_returnline", "inventory.delete_returnline",
         "procurement.view_purchaseorder", "procurement.view_poline",
+        "inventory.view_goodsreceivednote", "inventory.add_goodsreceivednote",
+        "inventory.change_goodsreceivednote", "inventory.post_goodsreceivednote",
+        "inventory.view_grnline", "inventory.change_grnline",
+        "inventory.view_supplierclaim",
     ],
     "Accountant / Finance Officer": [
         "suppliers.view_supplier",
@@ -120,6 +130,8 @@ ROLE_PERMISSIONS = {
         "procurement.view_rfqsupplier", "procurement.view_quotation",
         "procurement.view_quotationline",
         "procurement.view_purchaseorder", "procurement.view_poline",
+        "inventory.view_goodsreceivednote", "inventory.view_grnline",
+        "inventory.view_supplierclaim",
     ],
     "Site Engineer / Supervisor": [
         "projects.view_project",

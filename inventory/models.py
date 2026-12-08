@@ -11,6 +11,7 @@ from catalogue.models import Material
 from core.models import ApprovableModel, ApprovalError, AuditedModel
 from core.numbering import next_document_number
 from projects.models import Project
+from procurement.models import POLine, PurchaseOrder
 
 
 class Store(AuditedModel):
@@ -680,3 +681,258 @@ class ReturnLine(AuditedModel):
 
     def __str__(self):
         return f"{self.material.name} x {self.quantity}"
+REJECTION_REASONS = [
+    ("damaged", "Damaged"),
+    ("defective", "Defective"),
+    ("wrong_item", "Wrong item"),
+    ("below_spec", "Below specification"),
+    ("excess", "Excess quantity"),
+    ("other", "Other"),
+]
+
+OPEN_ORDER_STATUSES = ("issued", "acknowledged", "partially_delivered")
+
+
+class GRNError(Exception):
+    pass
+
+
+class GoodsReceivedNote(AuditedModel):
+    STATUS = [("draft", "Draft"), ("posted", "Posted")]
+
+    grn_number = models.CharField(max_length=30, unique=True, editable=False)
+    purchase_order = models.ForeignKey(
+        PurchaseOrder, on_delete=models.PROTECT, related_name="grns"
+    )
+    store = models.ForeignKey(
+        Store, null=True, blank=True, on_delete=models.PROTECT, related_name="grns",
+        help_text="Leave blank to use the order's delivery store.",
+    )
+    received_date = models.DateField(default=timezone.localdate)
+    delivery_note_number = models.CharField(
+        "Supplier's delivery note number", max_length=50, blank=True
+    )
+    supplier_invoice_number = models.CharField(max_length=50, blank=True)
+    inspection_done = models.BooleanField(
+        "The delivered items have been inspected", default=False
+    )
+    remarks = models.CharField(max_length=200, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS, default="draft")
+    posted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, editable=False,
+        on_delete=models.PROTECT, related_name="+",
+    )
+    posted_at = models.DateTimeField(null=True, blank=True, editable=False)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Goods received note"
+        permissions = [("post_goodsreceivednote", "Can post goods received notes")]
+
+    @property
+    def is_editable(self):
+        return self.status == "draft"
+
+    def clean(self):
+        errors = {}
+        if self.status == "draft" and self.purchase_order_id:
+            po = self.purchase_order
+            if self._state.adding and po.status not in OPEN_ORDER_STATUSES:
+                errors["purchase_order"] = "This order is not open for receiving goods."
+            store = self.store if self.store_id else po.delivery_store
+            if store is None:
+                errors["store"] = "Choose a store: the order has no delivery store."
+            elif not store.is_active:
+                errors["store"] = "This store is not active."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        adding = self._state.adding
+        if not self.grn_number:
+            self.grn_number = next_document_number("GRN")
+        if not self.store_id and self.purchase_order_id:
+            self.store = self.purchase_order.delivery_store
+        super().save(*args, **kwargs)
+        if adding:
+            for po_line in self.purchase_order.lines.select_related("material"):
+                if po_line.quantity - po_line.received_quantity > 0:
+                    GRNLine.objects.get_or_create(
+                        grn=self, po_line=po_line,
+                        defaults={
+                            "created_by": self.created_by,
+                            "updated_by": self.updated_by,
+                        },
+                    )
+
+    def post(self, user):
+        """Receive the delivery into stock. All or nothing."""
+        from .services import StockError, post_movement
+
+        with transaction.atomic():
+            grn = GoodsReceivedNote.objects.select_for_update().get(pk=self.pk)
+            if grn.status != "draft":
+                raise GRNError("This note has already been posted.")
+            po = PurchaseOrder.objects.select_for_update().get(pk=grn.purchase_order_id)
+            if po.status not in OPEN_ORDER_STATUSES:
+                raise GRNError("The order is not open for receiving goods.")
+            if not grn.inspection_done:
+                raise GRNError("Confirm that the delivered items were inspected.")
+            if not grn.delivery_note_number.strip():
+                raise GRNError("Enter the supplier's delivery note number.")
+            store = grn.store or po.delivery_store
+            if store is None or not store.is_active:
+                raise GRNError("There is no active store to receive into.")
+            lines = list(grn.lines.all())
+            if not any(l.delivered_quantity > 0 for l in lines):
+                raise GRNError("No delivered quantities have been entered.")
+
+            for line in lines:
+                if line.delivered_quantity == 0 and line.accepted_quantity == 0:
+                    continue
+                po_line = POLine.objects.select_for_update().select_related(
+                    "material"
+                ).get(pk=line.po_line_id)
+                name = po_line.material.name
+                accepted = line.accepted_quantity
+                rejected = line.delivered_quantity - accepted
+                if rejected < 0:
+                    raise GRNError(f"{name}: accepted is more than delivered.")
+                if rejected > 0 and not line.rejection_reason:
+                    raise GRNError(f"{name}: give a reason for the rejected quantity.")
+                outstanding = po_line.quantity - po_line.received_quantity
+                if accepted > outstanding:
+                    raise GRNError(
+                        f"{name}: only {outstanding:,.3f} is still due on the order. "
+                        f"Reject the excess."
+                    )
+                if accepted > 0:
+                    try:
+                        post_movement(
+                            store=store,
+                            material=po_line.material,
+                            movement_type="receipt",
+                            quantity=accepted,
+                            unit_cost=po_line.unit_price,
+                            user=user,
+                            movement_date=grn.received_date,
+                            document_type="GRN",
+                            document_number=grn.grn_number,
+                            remarks=f"From {po.supplier.name}",
+                        )
+                    except StockError as exc:
+                        raise GRNError(str(exc))
+                    po_line.received_quantity += accepted
+                    po_line.updated_by = user
+                    po_line.save(
+                        update_fields=["received_quantity", "updated_by", "updated_at"]
+                    )
+                    material = po_line.material
+                    material.latest_purchase_rate = po_line.unit_price
+                    material.updated_by = user
+                    material.save(
+                        update_fields=["latest_purchase_rate", "updated_by", "updated_at"]
+                    )
+                line.unit_cost = po_line.unit_price
+                line.updated_by = user
+                line.save(update_fields=["unit_cost", "updated_by", "updated_at"])
+                if rejected > 0:
+                    SupplierClaim.objects.create(
+                        supplier=po.supplier, grn=grn, material=po_line.material,
+                        quantity=rejected, reason=line.rejection_reason,
+                        notes=line.notes, created_by=user, updated_by=user,
+                    )
+
+            order_lines = list(po.lines.all())
+            if all(l.received_quantity >= l.quantity for l in order_lines):
+                new_status = "completed"
+            elif any(l.received_quantity > 0 for l in order_lines):
+                new_status = "partially_delivered"
+            else:
+                new_status = po.status
+            if new_status != po.status:
+                po.status = new_status
+                po.updated_by = user
+                po.save()
+
+            grn.status = "posted"
+            grn.posted_by = user
+            grn.posted_at = timezone.now()
+            grn.updated_by = user
+            grn.save()
+
+    def __str__(self):
+        return f"{self.grn_number} - {self.purchase_order.po_number}"
+
+
+class GRNLine(AuditedModel):
+    grn = models.ForeignKey(
+        GoodsReceivedNote, on_delete=models.CASCADE, related_name="lines"
+    )
+    po_line = models.ForeignKey(POLine, on_delete=models.PROTECT, related_name="grn_lines")
+    delivered_quantity = models.DecimalField(
+        max_digits=14, decimal_places=3, default=0, validators=[MinValueValidator(0)]
+    )
+    accepted_quantity = models.DecimalField(
+        max_digits=14, decimal_places=3, default=0, validators=[MinValueValidator(0)]
+    )
+    rejection_reason = models.CharField(
+        max_length=12, choices=REJECTION_REASONS, blank=True
+    )
+    notes = models.CharField(max_length=200, blank=True)
+    unit_cost = models.DecimalField(
+        max_digits=14, decimal_places=4, default=0, editable=False
+    )
+
+    class Meta:
+        unique_together = ("grn", "po_line")
+
+    @property
+    def rejected_quantity(self):
+        return self.delivered_quantity - self.accepted_quantity
+
+    def clean(self):
+        errors = {}
+        if self.accepted_quantity > self.delivered_quantity:
+            errors["accepted_quantity"] = "Accepted cannot be more than delivered."
+        elif self.rejected_quantity > 0 and not self.rejection_reason:
+            errors["rejection_reason"] = "Give a reason for the rejected quantity."
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return f"{self.po_line.material.name}: {self.accepted_quantity} accepted"
+
+
+class SupplierClaim(AuditedModel):
+    STATUS = [("open", "Open"), ("resolved", "Resolved")]
+
+    supplier = models.ForeignKey(
+        "suppliers.Supplier", on_delete=models.PROTECT, related_name="claims"
+    )
+    grn = models.ForeignKey(
+        GoodsReceivedNote, on_delete=models.PROTECT, related_name="claims"
+    )
+    material = models.ForeignKey(Material, on_delete=models.PROTECT, related_name="+")
+    quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    reason = models.CharField(max_length=12, choices=REJECTION_REASONS)
+    notes = models.CharField(max_length=200, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS, default="open")
+    resolution = models.TextField(
+        blank=True, help_text="What was agreed: replacement, credit note, refund..."
+    )
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, editable=False,
+        on_delete=models.PROTECT, related_name="+",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True, editable=False)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def clean(self):
+        if self.status == "resolved" and not self.resolution.strip():
+            raise ValidationError({"resolution": "Record how the claim was resolved."})
+
+    def __str__(self):
+        return f"{self.supplier.name}: {self.quantity} x {self.material.name}"
