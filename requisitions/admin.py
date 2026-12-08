@@ -13,11 +13,12 @@ class RequisitionLineInline(admin.TabularInline):
     model = RequisitionLine
     extra = 3
     fields = (
-        "material", "quantity", "unit_display",
+        "material", "quantity", "unit_display", "ordered_quantity",
         "fulfilled_quantity", "stock_on_hand", "remarks",
     )
-    readonly_fields = ("unit_display", "fulfilled_quantity", "stock_on_hand")
-    autocomplete_fields = ("material",)
+    readonly_fields = (
+        "unit_display", "ordered_quantity", "fulfilled_quantity", "stock_on_hand",
+    )
 
     @admin.display(description="Unit")
     def unit_display(self, obj):

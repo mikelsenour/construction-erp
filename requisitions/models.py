@@ -113,6 +113,9 @@ class RequisitionLine(AuditedModel):
     fulfilled_quantity = models.DecimalField(
         max_digits=14, decimal_places=3, default=0, editable=False
     )
+    ordered_quantity = models.DecimalField(
+        max_digits=14, decimal_places=3, default=0, editable=False
+    )
     remarks = models.CharField(max_length=200, blank=True)
 
     class Meta:
@@ -125,6 +128,9 @@ class RequisitionLine(AuditedModel):
     @property
     def remaining_quantity(self):
         return self.quantity - self.fulfilled_quantity
+    @property
+    def to_order_quantity(self):
+        return self.quantity - self.ordered_quantity
 
     def __str__(self):
         return (
