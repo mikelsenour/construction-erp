@@ -1,9 +1,10 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 
 from core.admin import AuditedAdmin
 
 from .models import Project, ProjectMember
 from .access import projects_for_user
+from django.contrib import messages
 
 
 class ProjectMemberInline(admin.TabularInline):
@@ -27,3 +28,29 @@ class ProjectAdmin(AuditedAdmin):
     autocomplete_fields = ("client", "project_manager")
     readonly_fields = AuditedAdmin.readonly_fields + ("project_number",)
     inlines = [ProjectMemberInline]
+    actions = ["add_standard_phases"]
+
+    def has_add_phases_permission(self, request):
+        return request.user.has_perm("planning.add_projectphase")
+
+    @admin.action(description="Add the standard phases to selected projects",
+                  permissions=["add_phases"])
+    def add_standard_phases(self, request, queryset):
+        from planning.models import ProjectPhase
+
+        standard = [
+            ("1", "Substructure"), ("2", "Superstructure"), ("3", "Roofing"),
+            ("4", "Finishes"), ("5", "External works"),
+        ]
+        for project in queryset:
+            if project.phases.exists():
+                self.message_user(
+                    request, f"{project} already has phases.", messages.WARNING
+                )
+                continue
+            for order, (code, name) in enumerate(standard, start=1):
+                ProjectPhase.objects.create(
+                    project=project, code=code, name=name, sort_order=order * 10,
+                    created_by=request.user, updated_by=request.user,
+                )
+            self.message_user(request, f"Added phases to {project}.", messages.SUCCESS)

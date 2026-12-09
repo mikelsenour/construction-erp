@@ -27,6 +27,7 @@ ROLE_PERMISSIONS = {
         "procurement.approve_purchaseorder", "procurement.cancel_purchaseorder",
         "inventory.view_goodsreceivednote", "inventory.view_grnline",
         "inventory.view_supplierclaim",
+        "planning.view_projectphase", "planning.view_activity",
     ],
     "Project Manager": [
         "projects.view_project", "projects.add_project", "projects.change_project",
@@ -50,6 +51,10 @@ ROLE_PERMISSIONS = {
         "procurement.view_purchaseorder", "procurement.view_poline",
         "inventory.view_goodsreceivednote", "inventory.view_grnline",
         "inventory.view_supplierclaim",
+        "planning.view_projectphase", "planning.add_projectphase",
+        "planning.change_projectphase",
+        "planning.view_activity", "planning.add_activity",
+        "planning.change_activity", "planning.set_baseline",
     ],
     "Quantity Surveyor": [
         "projects.view_project",
@@ -58,6 +63,7 @@ ROLE_PERMISSIONS = {
         "boq.change_boqsection", "boq.delete_boqsection",
         "boq.view_boqitem", "boq.add_boqitem",
         "boq.change_boqitem", "boq.delete_boqitem",
+        "planning.view_projectphase", "planning.view_activity",
     ],
     "Procurement Officer": [
         "suppliers.view_supplier", "suppliers.add_supplier",
@@ -132,6 +138,7 @@ ROLE_PERMISSIONS = {
         "procurement.view_purchaseorder", "procurement.view_poline",
         "inventory.view_goodsreceivednote", "inventory.view_grnline",
         "inventory.view_supplierclaim",
+        "planning.view_projectphase", "planning.view_activity",
     ],
     "Site Engineer / Supervisor": [
         "projects.view_project",
@@ -141,6 +148,7 @@ ROLE_PERMISSIONS = {
         "requisitions.change_requisitionline", "requisitions.delete_requisitionline",
         "catalogue.view_material", "catalogue.view_unit",
         "catalogue.view_materialcategory",
+        "planning.view_projectphase", "planning.view_activity",
     ],
 }
 
