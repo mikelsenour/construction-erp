@@ -1,3 +1,9 @@
+from django.core.exceptions import PermissionDenied
+from django.http import Http404
+from django.template.response import TemplateResponse
+from django.urls import path
+
+from .gantt import build_gantt
 from django import forms
 from django.contrib import admin, messages
 
@@ -170,3 +176,29 @@ class ActivityAdmin(AuditedAdmin):
                 f"{skipped} already had a baseline, which is never overwritten.",
                 messages.WARNING,
             )
+    def get_urls(self):
+        custom = [
+            path(
+                "gantt/<int:project_id>/",
+                self.admin_site.admin_view(self.gantt_view),
+                name="planning_gantt",
+            ),
+        ]
+        return custom + super().get_urls()
+
+    def gantt_view(self, request, project_id):
+        if not request.user.has_perm("planning.view_activity"):
+            raise PermissionDenied
+        project = projects_for_user(request.user).filter(pk=project_id).first()
+        if project is None:
+            raise Http404
+
+        def number(name):
+            value = request.GET.get(name, "")
+            return int(value) if value.isdigit() else None
+
+        context = build_gantt(project, number("phase"), number("responsible"))
+        context.update(self.admin_site.each_context(request))
+        context["opts"] = Activity._meta
+        context["title"] = f"Gantt chart: {project}"
+        return TemplateResponse(request, "admin/planning/gantt.html", context)

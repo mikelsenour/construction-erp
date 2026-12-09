@@ -5,7 +5,8 @@ from core.admin import AuditedAdmin
 from .models import Project, ProjectMember
 from .access import projects_for_user
 from django.contrib import messages
-
+from django.urls import reverse
+from django.utils.html import format_html
 
 class ProjectMemberInline(admin.TabularInline):
     model = ProjectMember
@@ -17,7 +18,7 @@ class ProjectMemberInline(admin.TabularInline):
 class ProjectAdmin(AuditedAdmin):
     list_display = (
         "project_number", "name", "client", "project_type",
-        "project_manager", "status", "planned_start", "planned_completion",
+        "project_manager", "status", "planned_start", "planned_completion","gantt_link",
     )
     def get_queryset(self, request):
         qs = super().get_queryset(request)
@@ -54,3 +55,8 @@ class ProjectAdmin(AuditedAdmin):
                     created_by=request.user, updated_by=request.user,
                 )
             self.message_user(request, f"Added phases to {project}.", messages.SUCCESS)
+    @admin.display(description="Plan")
+    def gantt_link(self, obj):
+        return format_html(
+            '<a href="{}">Gantt chart</a>', reverse("admin:planning_gantt", args=[obj.pk])
+        )

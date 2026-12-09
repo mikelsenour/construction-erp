@@ -1,0 +1,143 @@
+{% extends "admin/base_site.html" %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+  .cards { display:flex; flex-wrap:wrap; gap:10px; margin:12px 0; }
+  .card { border:1px solid var(--hairline-color,#ccc); padding:8px 14px; border-radius:4px; min-width:150px; }
+  .card small { display:block; opacity:.7; }
+  .card b { font-size:16px; }
+  .gantt-wrap { overflow-x:auto; border:1px solid var(--hairline-color,#ccc); margin:12px 0; }
+  .g-row { display:flex; border-bottom:1px solid var(--hairline-color,#ddd); }
+  .g-label { flex:0 0 300px; position:sticky; left:0; z-index:5; background:var(--body-bg,#fff);
+             padding:5px 8px; font-size:12px; white-space:nowrap; overflow:hidden;
+             text-overflow:ellipsis; border-right:1px solid var(--hairline-color,#ccc); }
+  .g-label.crit { font-weight:bold; }
+  .g-track { position:relative; height:30px; flex:0 0 auto; }
+  .g-head .g-track { height:24px; }
+  .month { position:absolute; top:3px; font-size:11px; border-left:1px solid var(--hairline-color,#ccc);
+           padding-left:3px; height:20px; overflow:hidden; white-space:nowrap; }
+  .phase .g-label { font-weight:bold; background:var(--darkened-bg,#f3f3f3); }
+  .phase .g-track { background:var(--darkened-bg,#f3f3f3); height:24px; }
+  .bar { position:absolute; top:6px; height:12px; border-radius:2px; }
+  .bar.ok { background:#4a90d9; } .bar.delayed { background:#e8a33d; } .bar.done { background:#4caf50; }
+  .bar.critical { outline:2px solid #d32f2f; }
+  .progress { position:absolute; top:6px; height:12px; background:rgba(0,0,0,.4); border-radius:2px; }
+  .baseline { position:absolute; top:21px; height:4px; background:#888; }
+  .forecast { position:absolute; top:21px; height:4px; border:1px dashed #d35400; }
+  .milestone { position:absolute; top:7px; width:12px; height:12px; transform:rotate(45deg); background:#7b1fa2; }
+  .today { position:absolute; top:0; bottom:0; width:2px; background:#d32f2f; z-index:2; }
+  table.mon { width:100%; font-size:12px; }
+  table.mon td, table.mon th { padding:4px 6px; }
+  .bad { color:#d32f2f; font-weight:bold; }
+  .legend span { margin-right:16px; font-size:12px; }
+  .sw { display:inline-block; width:12px; height:10px; margin-right:4px; vertical-align:middle; }
+  @media print { .g-label { position:static; } #header, .breadcrumbs, form.filters { display:none; } }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a> &rsaquo; Gantt chart &rsaquo; {{ project }}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  {% if empty %}
+    <p>This project has no activities yet. Add phases and activities first.</p>
+  {% else %}
+    <div class="cards">
+      {% for label, value in summary %}
+        <div class="card"><small>{{ label }}</small><b>{{ value }}</b></div>
+      {% endfor %}
+    </div>
+
+    <form method="get" class="filters">
+      Phase:
+      <select name="phase">
+        <option value="">All</option>
+        {% for p in phases %}
+          <option value="{{ p.pk }}" {% if p.pk == selected_phase %}selected{% endif %}>{{ p.code }} {{ p.name }}</option>
+        {% endfor %}
+      </select>
+      Responsible:
+      <select name="responsible">
+        <option value="">Anyone</option>
+        {% for pk, name in responsibles %}
+          <option value="{{ pk }}" {% if pk == selected_responsible %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+      <input type="submit" value="Filter">
+    </form>
+
+    <p class="legend">
+      <span><i class="sw" style="background:#4a90d9"></i>On track</span>
+      <span><i class="sw" style="background:#e8a33d"></i>Delayed</span>
+      <span><i class="sw" style="background:#4caf50"></i>Complete</span>
+      <span><i class="sw" style="outline:2px solid #d32f2f"></i>Critical</span>
+      <span><i class="sw" style="background:#888;height:4px"></i>Baseline</span>
+      <span><i class="sw" style="border:1px dashed #d35400;height:4px"></i>Forecast slip</span>
+      <span><i class="sw" style="background:#7b1fa2"></i>Milestone</span>
+      <span><i class="sw" style="background:#d32f2f;width:2px"></i>Today</span>
+    </p>
+
+    {% if rows %}
+    <div class="gantt-wrap">
+      <div class="g-row g-head">
+        <div class="g-label">Activity</div>
+        <div class="g-track" style="width:{{ chart_width }}px">
+          {% for m in months %}<div class="month" style="{{ m.style }}">{{ m.label }}</div>{% endfor %}
+        </div>
+      </div>
+      {% for r in rows %}
+        {% if r.kind == "phase" %}
+          <div class="g-row phase">
+            <div class="g-label">{{ r.title }}</div>
+            <div class="g-track" style="width:{{ chart_width }}px"></div>
+          </div>
+        {% else %}
+          <div class="g-row">
+            <div class="g-label {% if r.critical %}crit{% endif %}" title="{{ r.title }}">
+              {{ r.label }}{% if r.pct %} &middot; {{ r.pct }}%{% endif %}
+            </div>
+            <div class="g-track" style="width:{{ chart_width }}px" title="{{ r.title }}">
+              {% if today_style %}<div class="today" style="{{ today_style }}"></div>{% endif %}
+              {% for b in r.bars %}<div class="{{ b.cls }}" style="{{ b.style }}"></div>{% endfor %}
+            </div>
+          </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+
+    <h2>Schedule monitoring</h2>
+    <div style="overflow-x:auto">
+    <table class="mon">
+      <thead><tr>
+        <th>Code</th><th>Activity</th><th>Responsible</th><th>Planned finish</th>
+        <th>Baseline slip (days)</th><th>Forecast finish</th><th>Forecast slip (days)</th>
+        <th>Expected %</th><th>Actual %</th><th>Variance</th><th>Status</th>
+        <th>Float (days)</th><th>Critical</th><th>Follows</th>
+      </tr></thead>
+      <tbody>
+      {% for m in monitoring %}
+        <tr>
+          <td>{{ m.code }}</td><td>{{ m.name }}</td><td>{{ m.responsible }}</td>
+          <td>{{ m.planned_finish|date:"d M Y" }}</td>
+          <td>{% if m.baseline_slip is None %}-{% else %}<span {% if m.baseline_slip > 0 %}class="bad"{% endif %}>{{ m.baseline_slip }}</span>{% endif %}</td>
+          <td>{{ m.forecast_finish|date:"d M Y" }}</td>
+          <td><span {% if m.forecast_slip > 0 %}class="bad"{% endif %}>{{ m.forecast_slip }}</span></td>
+          <td>{{ m.expected }}</td><td>{{ m.actual }}</td>
+          <td><span {% if m.variance < 0 %}class="bad"{% endif %}>{{ m.variance }}</span></td>
+          <td>{{ m.status }}</td><td>{{ m.float }}</td>
+          <td>{% if m.critical %}Yes{% else %}-{% endif %}</td><td>{{ m.follows }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+      <p>No activities match this filter.</p>
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}
