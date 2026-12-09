@@ -22,6 +22,7 @@ SEQUENCES = [
     ("ADJ", "Stock adjustment"),
     ("TRF", "Store transfer"),
     ("RTN", "Material return"),
+    ("DSD", "Daily site diary"),
 ]
 
 

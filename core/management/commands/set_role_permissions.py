@@ -28,6 +28,9 @@ ROLE_PERMISSIONS = {
         "inventory.view_goodsreceivednote", "inventory.view_grnline",
         "inventory.view_supplierclaim",
         "planning.view_projectphase", "planning.view_activity",
+        "sitework.view_sitediary", "sitework.view_diaryprogressline",
+        "sitework.view_diarylabourline", "sitework.view_diaryequipmentline",
+        "sitework.view_diaryphoto",
     ],
     "Project Manager": [
         "projects.view_project", "projects.add_project", "projects.change_project",
@@ -55,6 +58,10 @@ ROLE_PERMISSIONS = {
         "planning.change_projectphase",
         "planning.view_activity", "planning.add_activity",
         "planning.change_activity", "planning.set_baseline",
+        "sitework.view_sitediary", "sitework.add_sitediary",
+        "sitework.change_sitediary", "sitework.approve_sitediary",
+        "sitework.view_diaryprogressline", "sitework.view_diarylabourline",
+        "sitework.view_diaryequipmentline", "sitework.view_diaryphoto",
     ],
     "Quantity Surveyor": [
         "projects.view_project",
@@ -64,6 +71,7 @@ ROLE_PERMISSIONS = {
         "boq.view_boqitem", "boq.add_boqitem",
         "boq.change_boqitem", "boq.delete_boqitem",
         "planning.view_projectphase", "planning.view_activity",
+
     ],
     "Procurement Officer": [
         "suppliers.view_supplier", "suppliers.add_supplier",
@@ -149,6 +157,16 @@ ROLE_PERMISSIONS = {
         "catalogue.view_material", "catalogue.view_unit",
         "catalogue.view_materialcategory",
         "planning.view_projectphase", "planning.view_activity",
+        "planning.view_activity",
+        "sitework.view_sitediary", "sitework.add_sitediary", "sitework.change_sitediary",
+        "sitework.view_diaryprogressline", "sitework.add_diaryprogressline",
+        "sitework.change_diaryprogressline", "sitework.delete_diaryprogressline",
+        "sitework.view_diarylabourline", "sitework.add_diarylabourline",
+        "sitework.change_diarylabourline", "sitework.delete_diarylabourline",
+        "sitework.view_diaryequipmentline", "sitework.add_diaryequipmentline",
+        "sitework.change_diaryequipmentline", "sitework.delete_diaryequipmentline",
+        "sitework.view_diaryphoto", "sitework.add_diaryphoto",
+        "sitework.change_diaryphoto", "sitework.delete_diaryphoto",
     ],
 }
 

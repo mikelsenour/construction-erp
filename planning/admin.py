@@ -98,13 +98,18 @@ class ActivityAdmin(AuditedAdmin):
     form = ActivityForm
     list_display = (
         "code", "name", "project", "phase", "responsible", "planned_start",
-        "planned_finish", "duration_days", "percent_display", "progress_status",
+        "planned_finish", "duration_days", "completed_quantity",
+        "remaining_display", "percent_display", "progress_status",
         "baseline_flag",
     )
     list_filter = ("is_milestone",)
     search_fields = ("code", "name", "project__project_number", "project__name")
     filter_horizontal = ("predecessors",)
     actions = ["set_baseline"]
+
+    @admin.display(description="Remaining")
+    def remaining_display(self, obj):
+        return f"{obj.planned_quantity - obj.completed_quantity:,.3f}"
 
     def get_readonly_fields(self, request, obj=None):
         return AuditedAdmin.readonly_fields + (
