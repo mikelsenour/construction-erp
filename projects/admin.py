@@ -18,7 +18,7 @@ class ProjectMemberInline(admin.TabularInline):
 class ProjectAdmin(AuditedAdmin):
     list_display = (
         "project_number", "name", "client", "project_type",
-        "project_manager", "status", "planned_start", "planned_completion","gantt_link",
+        "project_manager", "status", "planned_start", "planned_completion","gantt_link","cost_link"
     )
     def get_queryset(self, request):
         qs = super().get_queryset(request)
@@ -27,7 +27,7 @@ class ProjectAdmin(AuditedAdmin):
     list_filter = ("status", "project_type")
     search_fields = ("project_number", "name", "client__name", "contract_reference")
     autocomplete_fields = ("client", "project_manager")
-    readonly_fields = AuditedAdmin.readonly_fields + ("project_number",)
+    AuditedAdmin.readonly_fields + ("project_number", "approved_budget")
     inlines = [ProjectMemberInline]
     actions = ["add_standard_phases"]
 
@@ -59,4 +59,10 @@ class ProjectAdmin(AuditedAdmin):
     def gantt_link(self, obj):
         return format_html(
             '<a href="{}">Gantt chart</a>', reverse("admin:planning_gantt", args=[obj.pk])
+        )
+    @admin.display(description="Costs")
+    def cost_link(self, obj):
+        return format_html(
+            '<a href="{}">Cost report</a>',
+            reverse("admin:costcontrol_report", args=[obj.pk]),
         )

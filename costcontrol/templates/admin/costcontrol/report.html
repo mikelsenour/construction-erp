@@ -1,0 +1,82 @@
+{% extends "admin/base_site.html" %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+  .cards { display:flex; flex-wrap:wrap; gap:10px; margin:12px 0; }
+  .card { border:1px solid var(--hairline-color,#ccc); padding:8px 14px; border-radius:4px; min-width:170px; }
+  .card small { display:block; opacity:.7; }
+  .card b { font-size:16px; }
+  table.rep { width:100%; margin-bottom:20px; }
+  table.rep td, table.rep th { padding:5px 8px; }
+  td.num, th.num { text-align:right; }
+  .bad { color:#d32f2f; font-weight:bold; }
+  tr.total td { font-weight:bold; border-top:2px solid var(--hairline-color,#999); }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; Cost report &rsaquo; {{ project }}</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>All figures exclude VAT.
+  {% if budget %}Approved budget: {{ budget }}.{% endif %}</p>
+  {% if note %}<p><b>Note:</b> {{ note }}</p>{% endif %}
+
+  <div class="cards">
+    <div class="card"><small>Contract sum</small><b>{{ contract|floatformat:2 }}</b></div>
+    <div class="card"><small>Approved budget</small><b>{{ totals.budget|floatformat:2 }}</b></div>
+    <div class="card"><small>Actual cost to date</small><b>{{ totals.actual|floatformat:2 }}</b></div>
+    <div class="card"><small>Open commitments (orders not yet delivered)</small><b>{{ commitments|floatformat:2 }}</b></div>
+    <div class="card"><small>Overall progress</small><b>{% if progress is None %}-{% else %}{{ progress }}%{% endif %}</b></div>
+    <div class="card"><small>Forecast final cost</small><b>{{ forecast|floatformat:2 }}</b></div>
+    <div class="card"><small>Cost still to come</small><b>{{ cost_to_complete|floatformat:2 }}</b></div>
+    <div class="card"><small>Forecast against budget</small>
+      <b>{% if forecast_overrun is None %}-{% elif forecast_overrun > 0 %}<span class="bad">{{ forecast_overrun|floatformat:2 }} over</span>{% else %}{{ forecast_overrun|floatformat:2 }}{% endif %}</b></div>
+    <div class="card"><small>Planned margin</small><b>{{ planned_margin|floatformat:2 }}</b></div>
+    <div class="card"><small>Forecast margin</small>
+      <b>{% if forecast_margin < 0 %}<span class="bad">{{ forecast_margin|floatformat:2 }}</span>{% else %}{{ forecast_margin|floatformat:2 }}{% endif %}</b></div>
+  </div>
+
+  <h2>Budget against actual</h2>
+  <table class="rep">
+    <thead><tr>
+      <th>Category</th><th class="num">Budget</th><th class="num">Actual</th>
+      <th class="num">Variance (budget - actual)</th><th class="num">% used</th><th></th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.label }}</td>
+        <td class="num">{{ r.budget|floatformat:2 }}</td>
+        <td class="num">{{ r.actual|floatformat:2 }}</td>
+        <td class="num">{% if r.variance < 0 %}<span class="bad">{{ r.variance|floatformat:2 }}</span>{% else %}{{ r.variance|floatformat:2 }}{% endif %}</td>
+        <td class="num">{% if r.pct is None %}-{% else %}{{ r.pct }}%{% endif %}</td>
+        <td>{% if r.no_budget %}<span class="bad">No budget</span>{% elif r.over %}<span class="bad">OVERRUN</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+      <tr class="total">
+        <td>Total</td>
+        <td class="num">{{ totals.budget|floatformat:2 }}</td>
+        <td class="num">{{ totals.actual|floatformat:2 }}</td>
+        <td class="num">{% if totals.variance < 0 %}<span class="bad">{{ totals.variance|floatformat:2 }}</span>{% else %}{{ totals.variance|floatformat:2 }}{% endif %}</td>
+        <td class="num">{% if totals.pct is None %}-{% else %}{{ totals.pct }}%{% endif %}</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Materials consumed (issued to the project less returns)</h2>
+  {% if materials %}
+  <table class="rep">
+    <thead><tr><th>Material</th><th>Unit</th><th class="num">Net quantity</th><th class="num">Cost</th></tr></thead>
+    <tbody>
+    {% for name, unit, qty, cost in materials %}
+      <tr><td>{{ name }}</td><td>{{ unit }}</td><td class="num">{{ qty|floatformat:3 }}</td><td class="num">{{ cost|floatformat:2 }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p>No materials have been issued to this project.</p>{% endif %}
+</div>
+{% endblock %}

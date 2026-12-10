@@ -3,7 +3,7 @@ from django.db.models import Q
 from .models import Project
 
 # Roles that can see every project. Finance will probably need to be added later.
-SEE_ALL_GROUPS = {"Managing Director"}
+SEE_ALL_GROUPS = {"Managing Director", "Accountant / Finance Officer"}
 
 
 def projects_for_user(user):

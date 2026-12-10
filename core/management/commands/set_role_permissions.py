@@ -31,6 +31,8 @@ ROLE_PERMISSIONS = {
         "sitework.view_sitediary", "sitework.view_diaryprogressline",
         "sitework.view_diarylabourline", "sitework.view_diaryequipmentline",
         "sitework.view_diaryphoto",
+        "costcontrol.view_projectbudget", "costcontrol.view_budgetline",
+        "costcontrol.view_costentry", "costcontrol.approve_projectbudget",
     ],
     "Project Manager": [
         "projects.view_project", "projects.add_project", "projects.change_project",
@@ -62,6 +64,8 @@ ROLE_PERMISSIONS = {
         "sitework.change_sitediary", "sitework.approve_sitediary",
         "sitework.view_diaryprogressline", "sitework.view_diarylabourline",
         "sitework.view_diaryequipmentline", "sitework.view_diaryphoto",
+        "costcontrol.view_projectbudget", "costcontrol.view_budgetline",
+        "costcontrol.view_costentry",
     ],
     "Quantity Surveyor": [
         "projects.view_project",
@@ -71,7 +75,12 @@ ROLE_PERMISSIONS = {
         "boq.view_boqitem", "boq.add_boqitem",
         "boq.change_boqitem", "boq.delete_boqitem",
         "planning.view_projectphase", "planning.view_activity",
-
+        "costcontrol.view_projectbudget", "costcontrol.add_projectbudget",
+        "costcontrol.change_projectbudget",
+        "costcontrol.view_budgetline", "costcontrol.add_budgetline",
+        "costcontrol.change_budgetline", "costcontrol.delete_budgetline",
+        "costcontrol.view_costentry",
+        "costcontrol.add_costentry",
     ],
     "Procurement Officer": [
         "suppliers.view_supplier", "suppliers.add_supplier",
@@ -147,6 +156,8 @@ ROLE_PERMISSIONS = {
         "inventory.view_goodsreceivednote", "inventory.view_grnline",
         "inventory.view_supplierclaim",
         "planning.view_projectphase", "planning.view_activity",
+        "costcontrol.view_projectbudget", "costcontrol.view_budgetline",
+        "costcontrol.view_costentry", "costcontrol.add_costentry",
     ],
     "Site Engineer / Supervisor": [
         "projects.view_project",

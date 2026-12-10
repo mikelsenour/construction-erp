@@ -23,6 +23,7 @@ SEQUENCES = [
     ("TRF", "Store transfer"),
     ("RTN", "Material return"),
     ("DSD", "Daily site diary"),
+    ("BUD", "Project budget"),
 ]
 
 
