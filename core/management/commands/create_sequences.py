@@ -24,6 +24,9 @@ SEQUENCES = [
     ("RTN", "Material return"),
     ("DSD", "Daily site diary"),
     ("BUD", "Project budget"),
+    ("SUB", "Subcontractor"),
+    ("SCT", "Subcontract"),
+    ("SVR", "Subcontract variation"),
 ]
 
 
