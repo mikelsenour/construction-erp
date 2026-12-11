@@ -27,6 +27,7 @@ SEQUENCES = [
     ("SUB", "Subcontractor"),
     ("SCT", "Subcontract"),
     ("SVR", "Subcontract variation"),
+    ("SPA", "Subcontract payment application")
 ]
 
 

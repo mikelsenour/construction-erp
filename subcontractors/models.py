@@ -1,14 +1,23 @@
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
-from django.db.models import Max
+from django.db.models import Max, Sum
 from django.utils import timezone
 
 from core.models import ApprovableModel, ApprovalError, AuditedModel
 from core.numbering import next_document_number
 from projects.models import Project
+from costcontrol.models import CostEntry
+
+
+def money(value):
+    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+class SubcontractError(Exception):
+    pass
 
 PERCENT = dict(
     max_digits=5, decimal_places=2,
@@ -151,11 +160,17 @@ class Subcontract(ApprovableModel):
     start_date = models.DateField()
     completion_date = models.DateField()
     signed_agreement = models.FileField(upload_to="subcontracts/", blank=True)
+    closure_note = models.CharField(
+        "Reason for termination or closing note", max_length=250, blank=True
+    )
     status = models.CharField(max_length=12, choices=STATUS, default="draft")
 
     class Meta:
         ordering = ["-created_at"]
-        permissions = [("approve_subcontract", "Can approve and reject subcontracts")]
+        permissions = [
+            ("approve_subcontract", "Can approve and reject subcontracts"),
+            ("close_subcontract", "Can complete or terminate subcontracts"),
+        ]
 
     @property
     def is_editable(self):
@@ -217,6 +232,61 @@ class Subcontract(ApprovableModel):
 
     def __str__(self):
         return f"{self.subcontract_number} - {self.subcontractor.name}"
+    @property
+    def certified_total(self):
+        return sum(
+            (a.amount_payable for a in self.applications.filter(status="approved")),
+            Decimal("0"),
+        )
+
+    @property
+    def paid_total(self):
+        total = SubcontractPayment.objects.filter(
+            application__subcontract=self
+        ).aggregate(t=Sum("amount"))["t"]
+        return total or Decimal("0")
+
+    @property
+    def outstanding_balance(self):
+        return self.certified_total - self.paid_total
+
+    @property
+    def retention_held(self):
+        return sum(
+            (a.retention_this_period - a.retention_released
+             for a in self.applications.filter(status="approved")),
+            Decimal("0"),
+        )
+
+    def open_applications(self):
+        return self.applications.filter(status__in=("draft", "submitted", "rejected"))
+
+    def complete(self, user):
+        if self.status != "approved":
+            raise SubcontractError("Only an active subcontract can be completed.")
+        if self.open_applications().exists():
+            raise SubcontractError("Finish or remove the open payment application first.")
+        last = self.applications.filter(status="approved").order_by("-sequence").first()
+        if last is None:
+            raise SubcontractError("No valuation has been certified yet.")
+        done = {l.milestone_id: l.cumulative_percent for l in last.lines.all()}
+        short = [m.description for m in self.milestones.all() if done.get(m.pk, 0) < 100]
+        if short:
+            raise SubcontractError("Not yet valued at 100%: " + "; ".join(short))
+        self.status = "completed"
+        self.updated_by = user
+        self.save()
+
+    def terminate(self, user):
+        if self.status != "approved":
+            raise SubcontractError("Only an active subcontract can be terminated.")
+        if not self.closure_note.strip():
+            raise SubcontractError("Enter the reason in the closing note and save first.")
+        if self.open_applications().exists():
+            raise SubcontractError("Finish or remove the open payment application first.")
+        self.status = "terminated"
+        self.updated_by = user
+        self.save()
 
 
 class SubcontractVariation(ApprovableModel):
@@ -339,3 +409,331 @@ class SubcontractorEvaluation(AuditedModel):
 
     def __str__(self):
         return f"{self.subcontract} - {self.evaluation_date}"
+FIGURE_FIELDS = (
+    "gross_to_date", "work_this_period", "retention_this_period",
+    "vat_amount", "withholding_tax_amount", "amount_payable", "cost_amount",
+)
+
+
+class SubcontractApplication(ApprovableModel):
+    STATUS = [
+        ("draft", "Draft"),
+        ("submitted", "Submitted for approval"),
+        ("approved", "Certified"),
+        ("rejected", "Rejected"),
+    ]
+    approval_permission = "subcontractors.approve_subcontractapplication"
+
+    application_number = models.CharField(max_length=30, unique=True, editable=False)
+    subcontract = models.ForeignKey(
+        Subcontract, on_delete=models.PROTECT, related_name="applications"
+    )
+    sequence = models.PositiveIntegerField(default=0, editable=False)
+    period_end = models.DateField("Valuation date", default=timezone.localdate)
+    invoice_number = models.CharField("Subcontractor's invoice number", max_length=60, blank=True)
+    invoice_date = models.DateField(null=True, blank=True)
+    deductions = models.DecimalField(
+        "Deductions this period", max_digits=15, decimal_places=2,
+        default=0, validators=[MinValueValidator(0)],
+        help_text="For example materials supplied by us, or penalties.",
+    )
+    deductions_note = models.CharField(max_length=200, blank=True)
+    retention_released = models.DecimalField(
+        max_digits=15, decimal_places=2, default=0, validators=[MinValueValidator(0)],
+        help_text="Only after the subcontract is completed.",
+    )
+    remarks = models.TextField(blank=True)
+    status = models.CharField(max_length=10, choices=STATUS, default="draft")
+
+    # figures frozen when the application is certified
+    gross_to_date = models.DecimalField(max_digits=15, decimal_places=2, default=0, editable=False)
+    work_this_period = models.DecimalField(max_digits=15, decimal_places=2, default=0, editable=False)
+    retention_this_period = models.DecimalField(max_digits=15, decimal_places=2, default=0, editable=False)
+    vat_amount = models.DecimalField(max_digits=15, decimal_places=2, default=0, editable=False)
+    withholding_tax_amount = models.DecimalField(max_digits=15, decimal_places=2, default=0, editable=False)
+    amount_payable = models.DecimalField(max_digits=15, decimal_places=2, default=0, editable=False)
+    cost_amount = models.DecimalField(max_digits=15, decimal_places=2, default=0, editable=False)
+    cost_entry = models.ForeignKey(
+        "costcontrol.CostEntry", null=True, blank=True, editable=False,
+        on_delete=models.PROTECT, related_name="+",
+    )
+
+    class Meta:
+        ordering = ["subcontract", "sequence"]
+        unique_together = ("subcontract", "sequence")
+        verbose_name = "Subcontract payment application"
+        permissions = [
+            ("approve_subcontractapplication", "Can certify subcontract payment applications"),
+        ]
+
+    @property
+    def is_editable(self):
+        return self.status in ("draft", "rejected")
+
+    def previous_approved(self):
+        return (
+            SubcontractApplication.objects.filter(
+                subcontract_id=self.subcontract_id, status="approved"
+            ).exclude(pk=self.pk).order_by("-sequence").first()
+        )
+
+    def retention_held_before(self):
+        approved = SubcontractApplication.objects.filter(
+            subcontract_id=self.subcontract_id, status="approved"
+        ).exclude(pk=self.pk)
+        return sum(
+            (a.retention_this_period - a.retention_released for a in approved),
+            Decimal("0"),
+        )
+
+    def compute(self):
+        sub = self.subcontract
+        gross = sum(
+            (money(l.milestone.amount * l.cumulative_percent / 100)
+             for l in self.lines.select_related("milestone")),
+            Decimal("0"),
+        )
+        previous = self.previous_approved()
+        work = gross - (previous.gross_to_date if previous else Decimal("0"))
+        retention = money(work * sub.retention_percent / 100)
+        base = work - self.deductions
+        vat = money(base * sub.vat_percent / 100)
+        wht = money(base * sub.withholding_tax_percent / 100)
+        payable = work - retention - self.deductions + self.retention_released + vat - wht
+        return {
+            "gross_to_date": gross,
+            "work_this_period": work,
+            "retention_this_period": retention,
+            "vat_amount": vat,
+            "withholding_tax_amount": wht,
+            "amount_payable": payable,
+            "cost_amount": base,
+        }
+
+    def figures(self):
+        if self.status == "approved":
+            return {name: getattr(self, name) for name in FIGURE_FIELDS}
+        return self.compute()
+
+    def problems(self):
+        problems = []
+        sub = self.subcontract
+        previous = self.previous_approved()
+        floor = {}
+        if previous:
+            floor = {l.milestone_id: l.cumulative_percent for l in previous.lines.all()}
+        for line in self.lines.select_related("milestone"):
+            minimum = floor.get(line.milestone_id, Decimal("0"))
+            if line.cumulative_percent < minimum:
+                problems.append(
+                    f"{line.milestone.description}: cannot be below the "
+                    f"{minimum}% already certified."
+                )
+        if self.retention_released > 0:
+            if sub.status != "completed":
+                problems.append("Retention can be released only after the subcontract is completed.")
+            held = self.retention_held_before()
+            if self.retention_released > held:
+                problems.append(f"Only {held:,.2f} of retention is held.")
+        figures = self.compute()
+        if figures["amount_payable"] < 0:
+            problems.append("The deductions are more than the value due.")
+        if (
+            figures["work_this_period"] == 0
+            and self.retention_released == 0
+            and self.deductions == 0
+        ):
+            problems.append("There is nothing to certify: no new work and no retention release.")
+        return problems
+
+    def clean(self):
+        errors = {}
+        if self.subcontract_id:
+            if self.subcontract.status not in ("approved", "completed", "terminated"):
+                errors["subcontract"] = "The subcontract is not active."
+            elif self._state.adding and SubcontractApplication.objects.filter(
+                subcontract=self.subcontract,
+                status__in=("draft", "submitted", "rejected"),
+            ).exists():
+                errors["subcontract"] = (
+                    "There is already an open application. Finish or remove it first."
+                )
+        if self.period_end and self.period_end > timezone.localdate():
+            errors["period_end"] = "The valuation date cannot be in the future."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            return super().save(*args, **kwargs)
+        with transaction.atomic():
+            Subcontract.objects.select_for_update().get(pk=self.subcontract_id)
+            last = SubcontractApplication.objects.filter(
+                subcontract_id=self.subcontract_id
+            ).aggregate(m=Max("sequence"))["m"] or 0
+            self.sequence = last + 1
+            self.application_number = next_document_number("SPA")
+            super().save(*args, **kwargs)
+            previous = self.previous_approved()
+            floor = {}
+            if previous:
+                floor = {l.milestone_id: l.cumulative_percent for l in previous.lines.all()}
+            for milestone in self.subcontract.milestones.all():
+                ApplicationLine.objects.create(
+                    application=self, milestone=milestone,
+                    cumulative_percent=floor.get(milestone.pk, Decimal("0")),
+                    created_by=self.created_by, updated_by=self.updated_by,
+                )
+
+    def submit(self, user):
+        problems = self.problems()
+        if problems:
+            raise ApprovalError(" ".join(problems))
+        super().submit(user)
+
+    def approve(self, user, comment=""):
+        with transaction.atomic():
+            sub = Subcontract.objects.select_for_update().get(pk=self.subcontract_id)
+            problems = self.problems()
+            if problems:
+                raise ApprovalError(" ".join(problems))
+            figures = self.compute()
+            for name, value in figures.items():
+                setattr(self, name, value)
+            super().approve(user, comment)
+            if figures["cost_amount"] != 0:
+                entry = CostEntry.objects.create(
+                    project=sub.project,
+                    category="subcontract",
+                    entry_date=min(self.period_end, timezone.localdate()),
+                    description=f"{sub.subcontractor.name}: {self.application_number}",
+                    reference=self.application_number,
+                    amount=figures["cost_amount"],
+                    created_by=user,
+                    updated_by=user,
+                )
+                self.cost_entry = entry
+                self.save(update_fields=["cost_entry", "updated_at"])
+
+    @property
+    def paid_total(self):
+        total = self.payments.aggregate(t=Sum("amount"))["t"]
+        return total or Decimal("0")
+
+    @property
+    def balance(self):
+        return self.amount_payable - self.paid_total
+
+    @property
+    def payment_status(self):
+        if self.status != "approved":
+            return "-"
+        if self.paid_total <= 0:
+            return "Unpaid"
+        return "Paid" if self.balance <= 0 else "Part paid"
+
+    def __str__(self):
+        return f"{self.application_number} (No. {self.sequence})"
+
+
+class ApplicationLine(AuditedModel):
+    application = models.ForeignKey(
+        SubcontractApplication, on_delete=models.CASCADE, related_name="lines"
+    )
+    milestone = models.ForeignKey(
+        SubcontractMilestone, on_delete=models.PROTECT, related_name="+"
+    )
+    cumulative_percent = models.DecimalField(
+        "Cumulative % complete", max_digits=5, decimal_places=2, default=0,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+    )
+
+    class Meta:
+        unique_together = ("application", "milestone")
+
+    @property
+    def previous_percent(self):
+        previous = self.application.previous_approved()
+        if not previous:
+            return Decimal("0")
+        line = previous.lines.filter(milestone=self.milestone).first()
+        return line.cumulative_percent if line else Decimal("0")
+
+    @property
+    def value_to_date(self):
+        return money(self.milestone.amount * self.cumulative_percent / 100)
+
+    def clean(self):
+        if self.application_id and self.cumulative_percent < self.previous_percent:
+            raise ValidationError({
+                "cumulative_percent": f"Cannot be below the {self.previous_percent}% already certified."
+            })
+
+    def __str__(self):
+        return f"{self.milestone.description}: {self.cumulative_percent}%"
+
+
+class SubcontractPayment(AuditedModel):
+    METHODS = [
+        ("bank", "Bank transfer"),
+        ("cheque", "Cheque"),
+        ("mobile", "Mobile money"),
+        ("cash", "Cash"),
+    ]
+
+    application = models.ForeignKey(
+        SubcontractApplication, on_delete=models.PROTECT, related_name="payments"
+    )
+    payment_date = models.DateField(default=timezone.localdate)
+    amount = models.DecimalField(
+        max_digits=15, decimal_places=2,
+        help_text="Use a minus sign to correct an earlier payment.",
+    )
+    method = models.CharField(max_length=10, choices=METHODS, default="bank")
+    reference = models.CharField("Payment reference", max_length=60, blank=True)
+    notes = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["-payment_date", "-id"]
+
+    def _bounds_problem(self, application):
+        new_total = application.paid_total + self.amount
+        if new_total > application.amount_payable:
+            return f"This would pay more than the amount payable ({application.amount_payable:,.2f})."
+        if new_total < 0:
+            return "This would take the total paid below zero."
+        return None
+
+    def clean(self):
+        errors = {}
+        if self.amount == 0:
+            errors["amount"] = "The amount cannot be zero."
+        if self.payment_date and self.payment_date > timezone.localdate():
+            errors["payment_date"] = "The date cannot be in the future."
+        if self.application_id:
+            if self.application.status != "approved":
+                errors["application"] = "Only a certified application can be paid."
+            elif self._state.adding and self.amount != 0:
+                problem = self._bounds_problem(self.application)
+                if problem:
+                    errors["amount"] = problem
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Payments cannot be changed. Record a correcting entry instead.")
+        with transaction.atomic():
+            application = SubcontractApplication.objects.select_for_update().get(
+                pk=self.application_id
+            )
+            problem = self._bounds_problem(application)
+            if problem:
+                raise ValidationError(problem)
+            super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Payments cannot be deleted.")
+
+    def __str__(self):
+        return f"{self.payment_date} {self.amount:,.2f}"
