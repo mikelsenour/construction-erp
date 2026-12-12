@@ -50,6 +50,8 @@ ROLE_PERMISSIONS = {
         "contracts.view_clientapplication", "contracts.view_applicationboqline",
         "contracts.view_applicationvariationline",
         "contracts.approve_clientapplication",
+        "contracts.view_clientinvoice", "contracts.view_clientreceipt",
+        "contracts.view_clientcreditnote", "contracts.approve_clientcreditnote",
     ],
     "Project Manager": [
         "projects.view_project", "projects.add_project", "projects.change_project",
@@ -122,6 +124,8 @@ ROLE_PERMISSIONS = {
         "contracts.view_applicationboqline", "contracts.change_applicationboqline",
         "contracts.view_applicationvariationline",
         "contracts.change_applicationvariationline",
+        "contracts.view_clientinvoice", "contracts.view_clientreceipt",
+        "contracts.view_clientcreditnote",
     ],
     "Quantity Surveyor": [
         "projects.view_project",
@@ -175,6 +179,8 @@ ROLE_PERMISSIONS = {
         "contracts.view_applicationboqline", "contracts.change_applicationboqline",
         "contracts.view_applicationvariationline",
         "contracts.change_applicationvariationline",
+        "contracts.view_clientinvoice", "contracts.view_clientreceipt",
+        "contracts.view_clientcreditnote",
     ],
     "Procurement Officer": [
         "suppliers.view_supplier", "suppliers.add_supplier",
@@ -270,6 +276,12 @@ ROLE_PERMISSIONS = {
         "contracts.view_contractnotice",
         "contracts.view_clientapplication", "contracts.view_applicationboqline",
         "contracts.view_applicationvariationline",
+        "contracts.view_clientinvoice", "contracts.add_clientinvoice",
+        "contracts.raise_clientinvoice",
+        "contracts.view_clientreceipt", "contracts.add_clientreceipt",
+        "contracts.view_clientcreditnote", "contracts.add_clientcreditnote",
+        "contracts.change_clientcreditnote",
+        "clients.view_client",
     ],
     "Site Engineer / Supervisor": [
         "projects.view_project",

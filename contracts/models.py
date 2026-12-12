@@ -5,7 +5,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
-from django.db.models import Max
+from django.db.models import Max, Sum
 from django.utils import timezone
 
 from boq.models import BOQ
@@ -574,6 +574,31 @@ class ClientApplication(ApprovableModel):
 
     def __str__(self):
         return f"{self.application_number} (No. {self.sequence})"
+    def raise_invoice(self, user):
+        if self.status != "certified":
+            raise ApprovalError("Only a certified application can be invoiced.")
+        if ClientInvoice.objects.filter(application=self).exists():
+            raise ApprovalError("This certificate has already been invoiced.")
+        f = self.figures("certified")
+        invoice = ClientInvoice(
+            contract=self.contract,
+            application=self,
+            invoice_type="certificate",
+            invoice_date=timezone.localdate(),
+            description=(
+                f"Interim payment certificate {self.certificate_number} "
+                f"({self.application_number})"
+            ),
+            net_amount=f["work_this_period"] - f["other_deductions"],
+            vat_amount=f["vat_amount"],
+            withholding_tax_amount=f["withholding_tax_amount"],
+            amount=f["amount_due"],
+            figures=_store(f),
+            created_by=user,
+            updated_by=user,
+        )
+        invoice.save()
+        return invoice
 
 
 class ApplicationBOQLine(AuditedModel):
@@ -634,3 +659,237 @@ class ApplicationVariationLine(AuditedModel):
 
     def __str__(self):
         return f"{self.variation.variation_number}: {self.claimed_percent}%"
+
+class ClientInvoice(AuditedModel):
+    TYPES = [
+        ("certificate", "From a payment certificate"),
+        ("manual", "Manual invoice"),
+    ]
+
+    invoice_number = models.CharField(max_length=30, unique=True, editable=False)
+    contract = models.ForeignKey(
+        ClientContract, on_delete=models.PROTECT, related_name="invoices"
+    )
+    application = models.OneToOneField(
+        ClientApplication, null=True, blank=True, editable=False,
+        on_delete=models.PROTECT, related_name="invoice",
+    )
+    invoice_type = models.CharField(
+        max_length=12, choices=TYPES, default="manual", editable=False
+    )
+    invoice_date = models.DateField(default=timezone.localdate)
+    due_date = models.DateField(
+        null=True, blank=True,
+        help_text="Leave blank to use the contract's payment terms.",
+    )
+    description = models.CharField(max_length=250)
+    net_amount = models.DecimalField(
+        "Taxable value (excl. VAT)", max_digits=15, decimal_places=2,
+        validators=[MinValueValidator(0)],
+    )
+    vat_amount = models.DecimalField(max_digits=15, decimal_places=2, default=0, editable=False)
+    withholding_tax_amount = models.DecimalField(
+        max_digits=15, decimal_places=2, default=0, editable=False
+    )
+    amount = models.DecimalField(
+        "Total due from the client", max_digits=15, decimal_places=2,
+        default=0, editable=False,
+    )
+    figures = models.JSONField(default=dict, editable=False)
+
+    class Meta:
+        ordering = ["-invoice_date", "-id"]
+        permissions = [
+            ("raise_clientinvoice", "Can raise invoices from payment certificates"),
+        ]
+
+    @property
+    def client(self):
+        return self.contract.project.client
+
+    @property
+    def receipts_total(self):
+        total = self.receipts.aggregate(t=Sum("amount"))["t"]
+        return total or Decimal("0")
+
+    @property
+    def credits_total(self):
+        total = self.credit_notes.filter(status="approved").aggregate(t=Sum("amount"))["t"]
+        return total or Decimal("0")
+
+    @property
+    def balance(self):
+        return self.amount - self.receipts_total - self.credits_total
+
+    @property
+    def days_overdue(self):
+        if self.balance <= 0 or self.due_date is None:
+            return 0
+        return max((timezone.localdate() - self.due_date).days, 0)
+
+    @property
+    def payment_status(self):
+        if self.balance <= 0:
+            return "Paid"
+        if self.days_overdue > 0:
+            return "Overdue"
+        return "Part paid" if self.receipts_total > 0 else "Unpaid"
+
+    def clean(self):
+        errors = {}
+        if self._state.adding:
+            if self.contract_id and self.contract.status != "approved":
+                errors["contract"] = "The contract is not in force."
+            if self.net_amount is not None and self.net_amount <= 0:
+                errors["net_amount"] = "The amount must be above zero."
+        if self.invoice_date and self.invoice_date > timezone.localdate():
+            errors["invoice_date"] = "The invoice date cannot be in the future."
+        if self.due_date and self.invoice_date and self.due_date < self.invoice_date:
+            errors["due_date"] = "The due date cannot be before the invoice date."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Invoices cannot be changed. Issue a credit note instead.")
+        self.invoice_number = next_document_number("INV")
+        if not self.due_date:
+            self.due_date = self.invoice_date + timedelta(days=self.contract.payment_terms_days)
+        if self.invoice_type == "manual":
+            self.vat_amount = money(self.net_amount * self.contract.vat_percent / 100)
+            self.withholding_tax_amount = Decimal("0")
+            self.amount = self.net_amount + self.vat_amount
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Invoices cannot be deleted.")
+
+    def __str__(self):
+        return f"{self.invoice_number} ({self.amount:,.2f})"
+
+
+class ClientReceipt(AuditedModel):
+    METHODS = [
+        ("bank", "Bank transfer"),
+        ("cheque", "Cheque"),
+        ("mobile", "Mobile money"),
+        ("cash", "Cash"),
+    ]
+
+    receipt_number = models.CharField(max_length=30, unique=True, editable=False)
+    invoice = models.ForeignKey(ClientInvoice, on_delete=models.PROTECT, related_name="receipts")
+    receipt_date = models.DateField(default=timezone.localdate)
+    amount = models.DecimalField(
+        max_digits=15, decimal_places=2,
+        help_text="Use a minus sign to correct an earlier receipt, for example a bounced cheque.",
+    )
+    method = models.CharField(max_length=10, choices=METHODS, default="bank")
+    reference = models.CharField(max_length=60, blank=True)
+    notes = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["-receipt_date", "-id"]
+
+    def _bounds_problem(self, invoice):
+        new_total = invoice.receipts_total + self.amount
+        limit = invoice.amount - invoice.credits_total
+        if new_total > limit:
+            return f"This would receive more than is owed (balance {invoice.balance:,.2f})."
+        if new_total < 0:
+            return "This would take the total received below zero."
+        return None
+
+    def clean(self):
+        errors = {}
+        if self.amount == 0:
+            errors["amount"] = "The amount cannot be zero."
+        if self.receipt_date and self.receipt_date > timezone.localdate():
+            errors["receipt_date"] = "The date cannot be in the future."
+        if self.invoice_id and self._state.adding and self.amount != 0:
+            problem = self._bounds_problem(self.invoice)
+            if problem:
+                errors["amount"] = problem
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Receipts cannot be changed. Record a correcting entry instead.")
+        with transaction.atomic():
+            invoice = ClientInvoice.objects.select_for_update().get(pk=self.invoice_id)
+            problem = self._bounds_problem(invoice)
+            if problem:
+                raise ValidationError(problem)
+            self.receipt_number = next_document_number("RCT")
+            super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Receipts cannot be deleted.")
+
+    def __str__(self):
+        return f"{self.receipt_number} ({self.amount:,.2f})"
+
+
+class ClientCreditNote(ApprovableModel):
+    STATUS = [
+        ("draft", "Draft"),
+        ("submitted", "Submitted for approval"),
+        ("approved", "Approved"),
+        ("rejected", "Rejected"),
+    ]
+    approval_permission = "contracts.approve_clientcreditnote"
+
+    credit_number = models.CharField(max_length=30, unique=True, editable=False)
+    invoice = models.ForeignKey(ClientInvoice, on_delete=models.PROTECT, related_name="credit_notes")
+    credit_date = models.DateField(default=timezone.localdate)
+    amount = models.DecimalField(
+        max_digits=15, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))]
+    )
+    reason = models.TextField()
+    status = models.CharField(max_length=10, choices=STATUS, default="draft")
+
+    class Meta:
+        ordering = ["-created_at"]
+        permissions = [
+            ("approve_clientcreditnote", "Can approve and reject credit notes"),
+        ]
+
+    @property
+    def is_editable(self):
+        return self.status in ("draft", "rejected")
+
+    def clean(self):
+        errors = {}
+        if self.credit_date and self.credit_date > timezone.localdate():
+            errors["credit_date"] = "The date cannot be in the future."
+        if self.invoice_id and self.amount and self.status in ("draft", "rejected"):
+            if self.amount > self.invoice.balance:
+                errors["amount"] = (
+                    f"More than the invoice balance ({self.invoice.balance:,.2f})."
+                )
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not self.credit_number:
+            self.credit_number = next_document_number("CRN")
+        super().save(*args, **kwargs)
+
+    def submit(self, user):
+        if self.amount > self.invoice.balance:
+            raise ApprovalError(
+                f"The credit is more than the invoice balance ({self.invoice.balance:,.2f})."
+            )
+        super().submit(user)
+
+    def approve(self, user, comment=""):
+        with transaction.atomic():
+            invoice = ClientInvoice.objects.select_for_update().get(pk=self.invoice_id)
+            if self.amount > invoice.balance:
+                raise ApprovalError(
+                    f"The credit is more than the invoice balance ({invoice.balance:,.2f})."
+                )
+            super().approve(user, comment)
+
+    def __str__(self):
+        return f"{self.credit_number} ({self.amount:,.2f})"

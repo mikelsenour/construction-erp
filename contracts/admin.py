@@ -1,5 +1,6 @@
 from django.contrib import admin, messages
 from django.utils.html import format_html, format_html_join
+from decimal import Decimal
 
 from core.admin import ApprovalAdminMixin, AuditedAdmin
 from core.models import ApprovalError
@@ -8,8 +9,15 @@ from projects.access import projects_for_user
 from .models import (
     ApplicationBOQLine, ApplicationVariationLine, ClientApplication,
     ClientContract, ClientVariation, ContractNotice, ContractObligation,
-    VariationDocument,
+    VariationDocument,ClientCreditNote, ClientInvoice, ClientReceipt,
 )
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import get_object_or_404
+from django.template.response import TemplateResponse
+from django.urls import path
+
+from clients.models import Client
+from .receivables import ageing, statement
 
 
 class ObligationInline(admin.TabularInline):
@@ -244,8 +252,23 @@ class ClientApplicationAdmin(ApprovalAdminMixin, AuditedAdmin):
     )
     inlines = [BOQLineInline, VariationLineInline]
     actions = ApprovalAdminMixin.approval_actions + [
-        "mark_sent_action", "certify_action", "client_reject_action",
+        "mark_sent_action", "certify_action", "client_reject_action","raise_invoice_action",
     ]
+    def has_raise_invoice_permission(self, request):
+        return request.user.has_perm("contracts.raise_clientinvoice")
+
+    @admin.action(description="Raise an invoice for the certified amount",
+                  permissions=["raise_invoice"])
+    def raise_invoice_action(self, request, queryset):
+        for application in queryset:
+            try:
+                invoice = application.raise_invoice(request.user)
+            except ApprovalError as exc:
+                self.message_user(request, f"{application}: {exc}", messages.ERROR)
+            else:
+                self.message_user(
+                    request, f"Raised {invoice} for {application}.", messages.SUCCESS
+                )
 
     def get_readonly_fields(self, request, obj=None):
         base = AuditedAdmin.readonly_fields + (
@@ -357,3 +380,167 @@ class ClientApplicationAdmin(ApprovalAdminMixin, AuditedAdmin):
     )
     def client_reject_action(self, request, queryset):
         self._run(request, queryset, "client_reject", "recorded as rejected")
+
+def _invoices_for(user):
+    allowed = projects_for_user(user).values("pk")
+    return ClientInvoice.objects.filter(contract__project__in=allowed)
+
+
+@admin.register(ClientInvoice)
+class ClientInvoiceAdmin(AuditedAdmin):
+    list_display = (
+        "invoice_number", "contract", "client_name", "invoice_date",
+        "due_date", "amount", "balance_display", "payment_status",
+    )
+    list_filter = ("invoice_type",)
+    date_hierarchy = "invoice_date"
+    search_fields = (
+        "invoice_number", "description", "contract__contract_number",
+        "contract__project__client__name",
+    )
+
+    def get_readonly_fields(self, request, obj=None):
+        base = AuditedAdmin.readonly_fields + ("invoice_number", "invoice_type", "breakdown")
+        if obj:
+            return base + ("contract", "invoice_date", "due_date", "description", "net_amount")
+        return base
+
+    def get_queryset(self, request):
+        return _invoices_for(request.user)
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "contract":
+            allowed = projects_for_user(request.user).values("pk")
+            kwargs["queryset"] = ClientContract.objects.filter(
+                status="approved", project__in=allowed
+            )
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def has_change_permission(self, request, obj=None):
+        return obj is None and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="Client")
+    def client_name(self, obj):
+        return obj.client.name
+
+    @admin.display(description="Balance")
+    def balance_display(self, obj):
+        return f"{obj.balance:,.2f}"
+
+    @admin.display(description="Invoice breakdown")
+    def breakdown(self, obj):
+        if not obj.pk:
+            return "-"
+        rows = []
+        if obj.figures:
+            f = {k: Decimal(v) for k, v in obj.figures.items()}
+            rows += [
+                ("Work this period", f["work_this_period"]),
+                ("Less retention withheld", f["retention_this_period"]),
+                ("Less other deductions", f["other_deductions"]),
+                ("Add retention released", f["retention_release"]),
+                ("VAT", f["vat_amount"]),
+                ("Less tax withheld by client", f["withholding_tax_amount"]),
+            ]
+        else:
+            rows += [("Taxable value", obj.net_amount), ("VAT", obj.vat_amount)]
+        rows += [
+            ("TOTAL DUE FROM CLIENT", obj.amount),
+            ("Received", obj.receipts_total),
+            ("Credit notes", obj.credits_total),
+            ("BALANCE", obj.balance),
+        ]
+        return format_html(
+            "<table>{}</table>",
+            format_html_join(
+                "",
+                "<tr><td style='padding-right:2em'>{}</td>"
+                "<td style='text-align:right'>{}</td></tr>",
+                ((label, f"{value:,.2f}") for label, value in rows),
+            ),
+        )
+
+    def get_urls(self):
+        custom = [
+            path("ageing/", self.admin_site.admin_view(self.ageing_view),
+                 name="contracts_ageing"),
+            path("statement/<int:client_id>/",
+                 self.admin_site.admin_view(self.statement_view),
+                 name="contracts_statement"),
+        ]
+        return custom + super().get_urls()
+
+    def ageing_view(self, request):
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        context = ageing(self.get_queryset(request))
+        context.update(self.admin_site.each_context(request))
+        context["opts"] = ClientInvoice._meta
+        context["title"] = "Receivables ageing"
+        return TemplateResponse(request, "admin/contracts/ageing.html", context)
+
+    def statement_view(self, request, client_id):
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        client = get_object_or_404(Client, pk=client_id)
+        invoices = self.get_queryset(request).filter(contract__project__client=client)
+        context = statement(client, invoices)
+        context.update(self.admin_site.each_context(request))
+        context["opts"] = ClientInvoice._meta
+        context["title"] = f"Statement: {client.name}"
+        return TemplateResponse(request, "admin/contracts/statement.html", context)
+
+
+@admin.register(ClientReceipt)
+class ClientReceiptAdmin(AuditedAdmin):
+    list_display = ("receipt_number", "receipt_date", "invoice", "amount", "method", "reference")
+    list_filter = ("method",)
+    date_hierarchy = "receipt_date"
+    search_fields = ("receipt_number", "reference", "invoice__invoice_number")
+    readonly_fields = AuditedAdmin.readonly_fields + ("receipt_number",)
+
+    def get_queryset(self, request):
+        allowed = projects_for_user(request.user).values("pk")
+        return super().get_queryset(request).filter(invoice__contract__project__in=allowed)
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "invoice":
+            open_ids = [i.pk for i in _invoices_for(request.user) if i.balance > 0]
+            kwargs["queryset"] = ClientInvoice.objects.filter(pk__in=open_ids)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def has_change_permission(self, request, obj=None):
+        return obj is None and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(ClientCreditNote)
+class ClientCreditNoteAdmin(ApprovalAdminMixin, AuditedAdmin):
+    list_display = ("credit_number", "invoice", "credit_date", "amount", "status")
+    list_filter = ("status",)
+    search_fields = ("credit_number", "invoice__invoice_number", "reason")
+    actions = ApprovalAdminMixin.approval_actions
+
+    def get_readonly_fields(self, request, obj=None):
+        base = AuditedAdmin.readonly_fields + (
+            "credit_number", "status", "submitted_by", "submitted_at",
+            "decided_by", "decided_at", "decision_comment", "approval_history",
+        )
+        if obj and not obj.is_editable:
+            return base + ("invoice", "credit_date", "amount", "reason")
+        return base
+
+    def get_queryset(self, request):
+        allowed = projects_for_user(request.user).values("pk")
+        return super().get_queryset(request).filter(invoice__contract__project__in=allowed)
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "invoice":
+            open_ids = [i.pk for i in _invoices_for(request.user) if i.balance > 0]
+            kwargs["queryset"] = ClientInvoice.objects.filter(pk__in=open_ids)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)

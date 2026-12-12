@@ -37,6 +37,9 @@
     <div class="card"><small>Planned margin</small><b>{{ planned_margin|floatformat:2 }}</b></div>
     <div class="card"><small>Forecast margin</small>
       <b>{% if forecast_margin < 0 %}<span class="bad">{{ forecast_margin|floatformat:2 }}</span>{% else %}{{ forecast_margin|floatformat:2 }}{% endif %}</b></div>
+    <div class="card"><small>Invoiced to the client (incl. VAT)</small><b>{{ invoiced|floatformat:2 }}</b></div>
+    <div class="card"><small>Received from the client</small><b>{{ received|floatformat:2 }}</b></div>
+    <div class="card"><small>Still owed by the client</small><b>{{ receivable|floatformat:2 }}</b></div>
   </div>
 
   <h2>Budget against actual</h2>

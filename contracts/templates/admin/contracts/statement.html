@@ -1,0 +1,40 @@
+{% extends "admin/base_site.html" %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+  table.rep { width:100%; }
+  table.rep td, table.rep th { padding:5px 8px; }
+  td.num, th.num { text-align:right; }
+  tr.total td { font-weight:bold; border-top:2px solid var(--hairline-color,#999); }
+  @media print { #header, .breadcrumbs { display:none; } }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo;
+  <a href="{% url 'admin:contracts_ageing' %}">Receivables ageing</a> &rsaquo; Statement</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <h2>Statement of account: {{ client.name }}</h2>
+  <p>All amounts include VAT. Print this page from your browser to send to the client.</p>
+  <table class="rep">
+    <thead><tr><th>Date</th><th>Details</th>
+      <th class="num">Charged</th><th class="num">Paid / credited</th><th class="num">Balance</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.date|date:"d M Y" }}</td><td>{{ r.text }}</td>
+        <td class="num">{% if r.debit %}{{ r.debit|floatformat:2 }}{% endif %}</td>
+        <td class="num">{% if r.credit %}{{ r.credit|floatformat:2 }}{% endif %}</td>
+        <td class="num">{{ r.balance|floatformat:2 }}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="5">No transactions yet.</td></tr>
+    {% endfor %}
+      <tr class="total"><td colspan="4">Balance due</td><td class="num">{{ closing|floatformat:2 }}</td></tr>
+    </tbody>
+  </table>
+</div>
+{% endblock %}

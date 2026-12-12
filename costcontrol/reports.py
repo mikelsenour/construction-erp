@@ -2,6 +2,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.db.models import Sum
 
+from contracts.models import ClientInvoice
 from inventory.models import StockMovement
 from planning.models import Activity
 from procurement.models import PurchaseOrder
@@ -97,6 +98,12 @@ def cost_report(project):
         contract = contract_record.revised_sum
     else:
         contract = project.contract_sum
+
+    invoices = list(ClientInvoice.objects.filter(contract__project=project))
+    invoiced = sum((i.amount for i in invoices), ZERO)
+    received = sum((i.receipts_total for i in invoices), ZERO)
+    receivable = sum((i.balance for i in invoices), ZERO)
+
     return {
         "project": project,
         "budget": budget,
@@ -120,4 +127,7 @@ def cost_report(project):
         "planned_margin": contract - budget_total,
         "forecast_margin": contract - money(forecast),
         "note": note,
+        "invoiced": invoiced,
+        "received": received,
+        "receivable": receivable,
     }

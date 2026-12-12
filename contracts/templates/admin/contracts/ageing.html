@@ -1,0 +1,65 @@
+{% extends "admin/base_site.html" %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+  table.rep { width:100%; margin-bottom:24px; }
+  table.rep td, table.rep th { padding:5px 8px; }
+  td.num, th.num { text-align:right; }
+  tr.total td { font-weight:bold; border-top:2px solid var(--hairline-color,#999); }
+  .bad { color:#d32f2f; font-weight:bold; }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; Receivables ageing</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>Outstanding invoice balances by how long they are overdue. Amounts include VAT.</p>
+  <table class="rep">
+    <thead><tr>
+      <th>Client</th>
+      {% for label in labels %}<th class="num">{{ label }}</th>{% endfor %}
+      <th class="num">Total</th><th></th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.client.name }}</td>
+        {% for c in r.cells %}<td class="num">{{ c|floatformat:2 }}</td>{% endfor %}
+        <td class="num"><b>{{ r.total|floatformat:2 }}</b></td>
+        <td><a href="{% url 'admin:contracts_statement' r.client.pk %}">Statement</a></td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="8">Nothing is outstanding.</td></tr>
+    {% endfor %}
+    {% if rows %}
+      <tr class="total">
+        <td>Total</td>
+        {% for c in totals %}<td class="num">{{ c|floatformat:2 }}</td>{% endfor %}
+        <td class="num">{{ grand_total|floatformat:2 }}</td><td></td>
+      </tr>
+    {% endif %}
+    </tbody>
+  </table>
+
+  <h2>Overdue invoices</h2>
+  {% if details %}
+  <table class="rep">
+    <thead><tr><th>Client</th><th>Invoice</th><th>Project</th><th>Due date</th>
+      <th class="num">Days overdue</th><th class="num">Balance</th></tr></thead>
+    <tbody>
+    {% for d in details %}
+      <tr>
+        <td>{{ d.client }}</td><td>{{ d.invoice }}</td><td>{{ d.project }}</td>
+        <td>{{ d.due_date|date:"d M Y" }}</td>
+        <td class="num"><span class="bad">{{ d.days }}</span></td>
+        <td class="num">{{ d.balance|floatformat:2 }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p>No invoices are overdue.</p>{% endif %}
+</div>
+{% endblock %}
