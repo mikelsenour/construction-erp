@@ -1,0 +1,36 @@
+{% extends "admin/base_site.html" %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+  table.rep { width:100%; }
+  table.rep td, table.rep th { padding:6px 8px; vertical-align:top; }
+  .bad { color:#d32f2f; font-weight:bold; }
+  .ok { color:#2e7d32; font-weight:bold; }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; Daily safety records</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>Active projects, over the last {{ days }} days. A day counts as missing if no record
+  was made (Sundays and today are not counted).</p>
+  <table class="rep">
+    <thead><tr><th>Project</th><th>Today</th><th>Missing days</th><th>Dates</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.project }}</td>
+        <td>{% if r.today_done %}<span class="ok">Recorded</span>{% else %}<span class="bad">Not yet</span>{% endif %}</td>
+        <td>{% if r.missing %}<span class="bad">{{ r.missing|length }}</span>{% else %}<span class="ok">0</span>{% endif %}</td>
+        <td>{% for d in r.missing %}{{ d|date:"D d M" }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="4">There are no active projects.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

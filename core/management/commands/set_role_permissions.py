@@ -52,6 +52,9 @@ ROLE_PERMISSIONS = {
         "contracts.approve_clientapplication",
         "contracts.view_clientinvoice", "contracts.view_clientreceipt",
         "contracts.view_clientcreditnote", "contracts.approve_clientcreditnote",
+        "safety.view_siteworker", "safety.view_dailysafetyrecord",
+        "safety.view_headcountline", "safety.view_treatmentline",
+        "safety.view_workerabsence",
     ],
     "Project Manager": [
         "projects.view_project", "projects.add_project", "projects.change_project",
@@ -126,6 +129,9 @@ ROLE_PERMISSIONS = {
         "contracts.change_applicationvariationline",
         "contracts.view_clientinvoice", "contracts.view_clientreceipt",
         "contracts.view_clientcreditnote",
+        "safety.view_siteworker", "safety.view_dailysafetyrecord",
+        "safety.view_headcountline", "safety.view_treatmentline",
+        "safety.view_workerabsence",
     ],
     "Quantity Surveyor": [
         "projects.view_project",
@@ -303,7 +309,32 @@ ROLE_PERMISSIONS = {
         "sitework.view_diaryphoto", "sitework.add_diaryphoto",
         "sitework.change_diaryphoto", "sitework.delete_diaryphoto",
         "subcontractors.view_subcontractor", "subcontractors.view_subcontract",
+        "safety.view_siteworker", "safety.add_siteworker",
+        "safety.view_dailysafetyrecord", "safety.add_dailysafetyrecord",
+        "safety.change_dailysafetyrecord",
+        "safety.view_headcountline", "safety.change_headcountline",
+        "safety.view_treatmentline", "safety.add_treatmentline",
+        "safety.change_treatmentline",
+        "safety.view_workerabsence", "safety.add_workerabsence",
     ],
+    "Health and Safety Officer": [
+        "projects.view_project",
+        "safety.view_siteworker", "safety.add_siteworker", "safety.change_siteworker",
+        "safety.view_dailysafetyrecord", "safety.add_dailysafetyrecord",
+        "safety.change_dailysafetyrecord",
+        "safety.view_headcountline", "safety.change_headcountline",
+        "safety.view_treatmentline", "safety.add_treatmentline",
+        "safety.change_treatmentline", "safety.delete_treatmentline",
+        "safety.view_workerabsence", "safety.add_workerabsence",
+        "safety.change_workerabsence",
+        "subcontractors.view_subcontractor",
+    ],
+    "HR Officer": [
+        "safety.view_siteworker", "safety.add_siteworker", "safety.change_siteworker",
+        "safety.view_workerabsence", "safety.add_workerabsence",
+        "safety.change_workerabsence",
+    ],
+
 }
 
 

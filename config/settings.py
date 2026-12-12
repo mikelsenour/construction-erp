@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     "costcontrol",
     "subcontractors",
     "contracts",
+    "safety"
 ]
 
 AUTH_USER_MODEL = "accounts.User"

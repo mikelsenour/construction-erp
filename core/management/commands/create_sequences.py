@@ -30,6 +30,7 @@ SEQUENCES = [
     ("SPA", "Subcontract payment application"),
     ("RCT", "Client receipt"),
     ("CRN", "Client credit note"),
+    ("WRK", "Site worker"),
 ]
 
 
