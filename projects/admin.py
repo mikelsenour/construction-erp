@@ -27,6 +27,7 @@ class ProjectAdmin(AuditedAdmin):
         "planned_completion",
         "gantt_link",
         "cost_link",
+        "safety_link",
     )
     list_filter = ("status", "project_type")
     search_fields = ("project_number", "name", "client__name", "contract_reference")
@@ -77,4 +78,10 @@ class ProjectAdmin(AuditedAdmin):
         return format_html(
             '<a href="{}">Cost report</a>',
             reverse("admin:costcontrol_report", args=[obj.pk]),
+        )
+    @admin.display(description="Safety")
+    def safety_link(self, obj):
+        return format_html(
+            '<a href="{}">Safety dashboard</a>',
+            reverse("admin:safety_dashboard", args=[obj.pk]),
         )

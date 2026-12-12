@@ -55,6 +55,10 @@ ROLE_PERMISSIONS = {
         "safety.view_siteworker", "safety.view_dailysafetyrecord",
         "safety.view_headcountline", "safety.view_treatmentline",
         "safety.view_workerabsence",
+        "safety.view_incident", "safety.close_incident",
+        "safety.view_incidentaction", "safety.view_incidentattachment",
+        "costcontrol.view_projectbudget", "inventory.view_stockbalance",
+        "inventory.view_store",
     ],
     "Project Manager": [
         "projects.view_project", "projects.add_project", "projects.change_project",
@@ -132,6 +136,8 @@ ROLE_PERMISSIONS = {
         "safety.view_siteworker", "safety.view_dailysafetyrecord",
         "safety.view_headcountline", "safety.view_treatmentline",
         "safety.view_workerabsence",
+        "safety.view_incident", "safety.view_incidentaction",
+        "safety.view_incidentattachment",
     ],
     "Quantity Surveyor": [
         "projects.view_project",
@@ -288,6 +294,8 @@ ROLE_PERMISSIONS = {
         "contracts.view_clientcreditnote", "contracts.add_clientcreditnote",
         "contracts.change_clientcreditnote",
         "clients.view_client",
+        "safety.view_incident", "safety.post_incident_cost",
+        "safety.view_incidentaction",
     ],
     "Site Engineer / Supervisor": [
         "projects.view_project",
@@ -316,6 +324,9 @@ ROLE_PERMISSIONS = {
         "safety.view_treatmentline", "safety.add_treatmentline",
         "safety.change_treatmentline",
         "safety.view_workerabsence", "safety.add_workerabsence",
+        "safety.view_incident", "safety.add_incident",
+        "safety.view_incidentaction", "safety.view_incidentattachment",
+        "safety.add_incidentattachment",
     ],
     "Health and Safety Officer": [
         "projects.view_project",
@@ -328,11 +339,22 @@ ROLE_PERMISSIONS = {
         "safety.view_workerabsence", "safety.add_workerabsence",
         "safety.change_workerabsence",
         "subcontractors.view_subcontractor",
+        "safety.view_incident", "safety.add_incident", "safety.change_incident",
+        "safety.close_incident",
+        "safety.view_incidentaction", "safety.add_incidentaction",
+        "safety.change_incidentaction", "safety.delete_incidentaction",
+        "safety.view_incidentattachment", "safety.add_incidentattachment",
+        "safety.change_incidentattachment", "safety.delete_incidentattachment",
+        "inventory.view_stockbalance", "inventory.view_store",
+        "catalogue.view_material", "catalogue.view_materialcategory",
+        "costcontrol.view_projectbudget",
     ],
     "HR Officer": [
         "safety.view_siteworker", "safety.add_siteworker", "safety.change_siteworker",
         "safety.view_workerabsence", "safety.add_workerabsence",
         "safety.change_workerabsence",
+        "safety.view_incident", "safety.view_incidentaction",
+        "safety.view_incidentattachment",
     ],
 
 }

@@ -27,6 +27,10 @@ class MaterialCategory(models.Model):
 
     def __str__(self):
         return self.name
+    is_safety = models.BooleanField(
+        "Safety and first aid items", default=False,
+        help_text="Items in this category are charged to the Health and safety budget.",
+    )
 
 
 class Material(AuditedModel):

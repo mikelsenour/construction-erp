@@ -35,24 +35,28 @@ def cost_report(project):
 
     # materials: issues to the project minus returns, from the stock ledger
     materials = {}
+    safety_cost = ZERO
     moves = StockMovement.objects.filter(
         project=project, movement_type__in=("issue", "return")
-    ).select_related("material__unit")
+    ).select_related("material__unit", "material__category")
     for m in moves:
         row = materials.setdefault(
             m.material_id, [m.material.name, m.material.unit.code, ZERO, ZERO]
         )
         row[2] -= m.quantity
         row[3] -= m.quantity * m.unit_cost
+        if m.material.category.is_safety:
+            safety_cost -= m.quantity * m.unit_cost
     material_cost = money(sum((r[3] for r in materials.values()), ZERO))
+    safety_material = money(safety_cost)
 
     actual_by_cat = {key: ZERO for key, _ in CATEGORIES}
-    actual_by_cat["material"] = material_cost
+    actual_by_cat["material"] = material_cost - safety_material
+    actual_by_cat["safety"] = safety_material
     for item in CostEntry.objects.filter(project=project).values("category").annotate(
         t=Sum("amount")
     ):
-        actual_by_cat[item["category"]] = item["t"]
-
+        actual_by_cat[item["category"]] += item["t"]
     rows = []
     for key, label in CATEGORIES:
         planned, actual = budget_by_cat[key], actual_by_cat[key]

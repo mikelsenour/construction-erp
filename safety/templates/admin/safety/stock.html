@@ -1,0 +1,44 @@
+{% extends "admin/base_site.html" %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+  table.rep { width:100%; }
+  table.rep td, table.rep th { padding:5px 8px; }
+  td.num, th.num { text-align:right; }
+  .bad { color:#d32f2f; font-weight:bold; }
+  .warn { color:#e65100; font-weight:bold; }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; Safety stock</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <form method="get">
+    Store:
+    <select name="store">
+      <option value="">All stores</option>
+      {% for s in stores %}<option value="{{ s.pk }}" {% if s.pk == selected_store %}selected{% endif %}>{{ s }}</option>{% endfor %}
+    </select>
+    <input type="submit" value="Show">
+  </form>
+  <table class="rep">
+    <thead><tr><th>Code</th><th>Item</th><th>Category</th><th>Unit</th>
+      <th class="num">In stock</th><th class="num">Reorder level</th><th class="num">Minimum</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.code }}</td><td>{{ r.name }}</td><td>{{ r.category }}</td><td>{{ r.unit }}</td>
+        <td class="num">{{ r.quantity|floatformat:3 }}</td>
+        <td class="num">{{ r.reorder|floatformat:3 }}</td><td class="num">{{ r.minimum|floatformat:3 }}</td>
+        <td>{% if r.status == "Not in stock" %}<span class="bad">NOT IN STOCK</span>{% elif r.status == "Low" %}<span class="warn">LOW</span>{% else %}OK{% endif %}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="8">No safety items are set up. Mark a material category as "Safety and first aid items".</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

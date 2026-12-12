@@ -31,6 +31,7 @@ SEQUENCES = [
     ("RCT", "Client receipt"),
     ("CRN", "Client credit note"),
     ("WRK", "Site worker"),
+    ("INC", "Incident")
 ]
 
 

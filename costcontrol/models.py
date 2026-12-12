@@ -16,14 +16,14 @@ CATEGORIES = [
     ("equipment", "Equipment and plant"),
     ("subcontract", "Subcontractors"),
     ("overhead", "Site overheads"),
+    ("safety", "Health and safety"),
     ("contingency", "Contingency"),
     ("profit", "Profit margin"),
     ("other", "Other"),
 ]
-# Costs are only entered against these (materials come from the ledger)
 MANUAL_CATEGORIES = [
     c for c in CATEGORIES
-    if c[0] in ("labour", "equipment", "subcontract", "overhead", "other")
+    if c[0] in ("labour", "equipment", "subcontract", "overhead", "safety", "other")
 ]
 
 

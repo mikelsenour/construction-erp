@@ -1,0 +1,107 @@
+{% extends "admin/base_site.html" %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+  .cards { display:flex; flex-wrap:wrap; gap:10px; margin:12px 0; }
+  .card { border:1px solid var(--hairline-color,#ccc); padding:8px 14px; border-radius:4px; min-width:150px; }
+  .card small { display:block; opacity:.7; } .card b { font-size:17px; }
+  table.rep { width:100%; margin-bottom:22px; }
+  table.rep td, table.rep th { padding:5px 8px; }
+  td.num, th.num { text-align:right; }
+  .bad { color:#d32f2f; font-weight:bold; } .ok { color:#2e7d32; font-weight:bold; }
+  .warn { color:#e65100; font-weight:bold; }
+  @media print { #header, .breadcrumbs { display:none; } }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; Safety dashboard</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <h2>{{ project }}</h2>
+
+  <div class="cards">
+    <div class="card"><small>Today's record</small><b>{% if record %}<span class="ok">Recorded</span>{% else %}<span class="bad">Not yet</span>{% endif %}</b></div>
+    <div class="card"><small>People on site today</small><b>{{ today_total }}</b></div>
+    <div class="card"><small>People treated today</small><b>{{ treated_today }}</b></div>
+    <div class="card"><small>Treated this month</small><b>{{ treated_month }}</b></div>
+    <div class="card"><small>Average treated per recorded day</small><b>{% if average_treated is None %}-{% else %}{{ average_treated }}{% endif %}</b></div>
+    <div class="card"><small>Missing daily records (14 days)</small><b>{% if compliance.missing %}<span class="bad">{{ compliance.missing|length }}</span>{% else %}<span class="ok">0</span>{% endif %}</b></div>
+    <div class="card"><small>Safety items not in stock</small><b>{% if stock_not_in %}<span class="bad">{{ stock_not_in }}</span>{% else %}0{% endif %}</b></div>
+    <div class="card"><small>Safety items low</small><b>{% if stock_low %}<span class="warn">{{ stock_low }}</span>{% else %}0{% endif %}</b></div>
+  </div>
+
+  <h3>Safety budget</h3>
+  {% if budget %}
+  <table class="rep"><thead><tr><th class="num">Allocated</th><th class="num">Spent</th><th class="num">Remaining</th><th class="num">Used</th><th></th></tr></thead>
+    <tbody><tr>
+      <td class="num">{{ budget.budget|floatformat:2 }}</td>
+      <td class="num">{{ budget.actual|floatformat:2 }}</td>
+      <td class="num">{% if budget.variance < 0 %}<span class="bad">{{ budget.variance|floatformat:2 }}</span>{% else %}{{ budget.variance|floatformat:2 }}{% endif %}</td>
+      <td class="num">{% if budget.pct is None %}-{% else %}{{ budget.pct }}%{% endif %}</td>
+      <td>{% if budget.no_budget %}<span class="bad">No safety budget allocated</span>{% elif budget.over %}<span class="bad">OVER BUDGET</span>{% endif %}</td>
+    </tr></tbody></table>
+  {% endif %}
+
+  <h3>Personnel on site today, by level</h3>
+  {% if today_levels %}
+  <table class="rep"><thead><tr>{% for label, count in today_levels %}<th class="num">{{ label }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
+    <tbody><tr>{% for label, count in today_levels %}<td class="num">{{ count }}</td>{% endfor %}<td class="num"><b>{{ today_total }}</b></td></tr></tbody></table>
+  {% else %}<p>No record for today yet.</p>{% endif %}
+  <p>On the worker register for this project ({{ registered_total }}):
+    {% for label, n in registered %}{{ label }}: {{ n }}{% if not forloop.last %}; {% endif %}{% empty %}none{% endfor %}</p>
+
+  <h3>Last 14 days</h3>
+  <table class="rep"><thead><tr><th>Date</th><th class="num">On site</th><th class="num">People treated</th><th>Toolbox talk</th></tr></thead>
+    <tbody>
+    {% for d in days %}
+      <tr>
+        <td>{{ d.date|date:"D d M" }}</td>
+        {% if d.recorded %}
+          <td class="num">{{ d.headcount }}</td><td class="num">{{ d.treated }}</td><td>{% if d.talk %}Yes{% else %}No{% endif %}</td>
+        {% else %}
+          <td colspan="3"><span class="bad">No record</span></td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody></table>
+
+  <h3>Incidents by type</h3>
+  <table class="rep"><thead><tr><th>Type</th><th class="num">All time</th><th class="num">This month</th></tr></thead>
+    <tbody>{% for label, total, month in incident_counts %}<tr><td>{{ label }}</td><td class="num">{{ total }}</td><td class="num">{{ month }}</td></tr>{% endfor %}</tbody></table>
+
+  <h3>Serious injuries and fatalities</h3>
+  {% if serious %}
+  <table class="rep"><thead><tr><th>Incident</th><th>Date</th><th>Person</th><th>Level</th><th>Forwarded</th><th>Hospital / clinic</th><th>Outcome</th><th>Reported to authority</th><th>Treatment paid by</th><th class="num">Company cost</th><th class="num">Days off</th><th>Status</th></tr></thead>
+    <tbody>{% for s in serious %}
+      <tr><td>{{ s.number }}</td><td>{{ s.date|date:"d M Y" }}</td><td>{{ s.person }}</td><td>{{ s.level }}</td><td>{{ s.referred }}</td><td>{{ s.facility }}</td><td>{{ s.outcome }}</td>
+        <td>{% if s.authority == "No" %}<span class="bad">No</span>{% else %}Yes{% endif %}</td><td>{{ s.payer }}</td>
+        <td class="num">{{ s.company_cost|floatformat:2 }}</td><td class="num">{{ s.lost_days }}</td><td>{{ s.status }}</td></tr>
+    {% endfor %}</tbody></table>
+  {% else %}<p>None recorded.</p>{% endif %}
+
+  <h3>Who pays for treatment</h3>
+  {% if payers %}
+  <table class="rep"><thead><tr><th>Paid by</th><th class="num">Injury cases</th><th class="num">Treatment cost</th></tr></thead>
+    <tbody>{% for label, n, cost in payers %}<tr><td>{{ label }}</td><td class="num">{{ n }}</td><td class="num">{{ cost|floatformat:2 }}</td></tr>{% endfor %}</tbody></table>
+  {% endif %}
+  <p>Compensation paid or agreed by the company: <b>{{ compensation_total|floatformat:2 }}</b></p>
+
+  <h3>Days off</h3>
+  <p>Days lost to work-related injury (all time): <b>{{ lost_days_total }}</b>.
+    This month: {% for label, days in absence_month %}{{ label }}: {{ days }} day(s){% if not forloop.last %}; {% endif %}{% empty %}none{% endfor %}.</p>
+  {% if off_now %}
+  <table class="rep"><thead><tr><th>Worker</th><th>Level</th><th>Reason</th><th>Off since</th><th class="num">Days so far</th></tr></thead>
+    <tbody>{% for a in off_now %}<tr><td>{{ a.worker }}</td><td>{{ a.level }}</td><td>{{ a.type }}</td><td>{{ a.since|date:"d M Y" }}</td><td class="num">{{ a.days }}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p>Nobody is currently off.</p>{% endif %}
+
+  <h3>Safety stock alerts</h3>
+  {% if stock_alerts %}
+  <table class="rep"><thead><tr><th>Item</th><th class="num">In stock</th><th class="num">Reorder level</th><th>Status</th></tr></thead>
+    <tbody>{% for r in stock_alerts %}<tr><td>{{ r.name }}</td><td class="num">{{ r.quantity|floatformat:3 }}</td><td class="num">{{ r.reorder|floatformat:3 }}</td>
+      <td>{% if r.status == "Not in stock" %}<span class="bad">NOT IN STOCK</span>{% else %}<span class="warn">LOW</span>{% endif %}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="ok">All safety items are in stock above their reorder levels.</p>{% endif %}
+</div>
+{% endblock %}
