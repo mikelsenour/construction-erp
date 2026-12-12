@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
@@ -15,7 +17,8 @@ from .reports import cost_report
 class BudgetLineInline(admin.TabularInline):
     model = BudgetLine
     extra = 4
-    fields = ("category", "description", "activity", "amount")
+    fields = ("category", "description", "activity", "amount", "is_system")
+    readonly_fields = ("is_system",)
     autocomplete_fields = ("activity",)
 
     def _locked(self, obj):
@@ -46,7 +49,8 @@ class ProjectBudgetAdmin(ApprovalAdminMixin, AuditedAdmin):
             "approval_history", "totals_summary",
         )
         if obj and not obj.is_editable:
-            return base + ("project", "revision", "title", "notes")
+            return base + ("project", "revision", "title", "notes",
+                           "budget_total", "remainder_category")
         return base
 
     def get_queryset(self, request):
@@ -64,14 +68,26 @@ class ProjectBudgetAdmin(ApprovalAdminMixin, AuditedAdmin):
     def total_display(self, obj):
         return f"{obj.total:,.2f}"
 
-    @admin.display(description="Totals by category")
+    @admin.display(description="Totals")
     def totals_summary(self, obj):
         if not obj.pk:
             return "-"
-        sums = {key: 0 for key, _ in CATEGORIES}
+        sums = {key: Decimal("0") for key, _ in CATEGORIES}
         for line in obj.lines.all():
             sums[line.category] += line.amount
-        rows = [(label, f"{sums[key]:,.2f}") for key, label in CATEGORIES]
+        rows = []
+        if obj.budget_total > 0:
+            rows.append(("TOTAL BUDGET", f"{obj.budget_total:,.2f}"))
+            rows.append(("Allocated to your lines", f"{obj.allocated:,.2f}"))
+            diff = obj.budget_total - obj.allocated
+            if diff > 0:
+                rows.append((
+                    f"Unallocated (goes to {obj.get_remainder_category_display()} on submission)",
+                    f"{diff:,.2f}",
+                ))
+            elif diff < 0:
+                rows.append(("OVER-ALLOCATED by (fix before submitting)", f"{-diff:,.2f}"))
+        rows += [(label, f"{sums[key]:,.2f}") for key, label in CATEGORIES]
         rows.append(("TOTAL", f"{obj.total:,.2f}"))
         return format_html(
             "<table>{}</table>",
@@ -82,6 +98,28 @@ class ProjectBudgetAdmin(ApprovalAdminMixin, AuditedAdmin):
                 rows,
             ),
         )
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        budget = form.instance
+        if budget.budget_total > 0:
+            diff = budget.budget_total - budget.allocated
+            if diff < 0:
+                self.message_user(
+                    request,
+                    f"Warning: the lines add up to {budget.allocated:,.2f}, which is "
+                    f"{-diff:,.2f} OVER the total budget of {budget.budget_total:,.2f}. "
+                    f"Fix this before submitting.",
+                    messages.WARNING,
+                )
+            elif diff > 0:
+                self.message_user(
+                    request,
+                    f"{diff:,.2f} of the total budget is not yet allocated. On "
+                    f"submission it will be placed under "
+                    f"{budget.get_remainder_category_display()}.",
+                    messages.WARNING,
+                )
 
     @admin.action(description="Create a new revision from the selected budget",
                   permissions=["add"])

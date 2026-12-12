@@ -16,10 +16,15 @@ CATEGORIES = [
     ("equipment", "Equipment and plant"),
     ("subcontract", "Subcontractors"),
     ("overhead", "Site overheads"),
+    ("contingency", "Contingency"),
+    ("profit", "Profit margin"),
     ("other", "Other"),
 ]
-# Materials are costed from the stock ledger, never typed in
-MANUAL_CATEGORIES = [c for c in CATEGORIES if c[0] != "material"]
+# Costs are only entered against these (materials come from the ledger)
+MANUAL_CATEGORIES = [
+    c for c in CATEGORIES
+    if c[0] in ("labour", "equipment", "subcontract", "overhead", "other")
+]
 
 
 class ProjectBudget(ApprovableModel):
@@ -37,6 +42,15 @@ class ProjectBudget(ApprovableModel):
     revision = models.PositiveSmallIntegerField(default=1)
     title = models.CharField(max_length=200)
     notes = models.TextField(blank=True)
+    budget_total = models.DecimalField(
+        "Total budget (excl. VAT)", max_digits=15, decimal_places=2,
+        default=0, validators=[MinValueValidator(0)],
+        help_text="Enter the overall figure first, then spread it across the lines.",
+    )
+    remainder_category = models.CharField(
+        "Put any unallocated balance under", max_length=12,
+        choices=CATEGORIES, default="contingency",
+    )
     status = models.CharField(max_length=12, choices=STATUS, default="draft")
 
     class Meta:
@@ -49,8 +63,32 @@ class ProjectBudget(ApprovableModel):
         return self.status in ("draft", "rejected")
 
     @property
+    def allocated(self):
+        return sum(
+            (l.amount for l in self.lines.filter(is_system=False)), Decimal("0")
+        )
+
+    @property
     def total(self):
-        return sum((line.amount for line in self.lines.all()), Decimal("0"))
+        if self.budget_total > 0:
+            return self.budget_total
+        return sum((l.amount for l in self.lines.all()), Decimal("0"))
+
+    def apply_remainder(self, user):
+        """Place any unallocated balance on an automatic line."""
+        self.lines.filter(is_system=True).delete()
+        if self.budget_total > 0:
+            remainder = self.budget_total - self.allocated
+            if remainder > 0:
+                BudgetLine.objects.create(
+                    budget=self,
+                    category=self.remainder_category,
+                    description="Unallocated balance (added automatically)",
+                    amount=remainder,
+                    is_system=True,
+                    created_by=user,
+                    updated_by=user,
+                )
 
     def clean(self):
         if self.status in ("draft", "rejected") and self.project_id:
@@ -65,9 +103,19 @@ class ProjectBudget(ApprovableModel):
         super().save(*args, **kwargs)
 
     def submit(self, user):
-        if not self.lines.exists() or self.total <= 0:
-            raise ApprovalError("Add budget lines with a total above zero first.")
-        super().submit(user)
+        if not self.lines.filter(is_system=False).exists():
+            raise ApprovalError("Add at least one budget line first.")
+        if self.budget_total > 0 and self.allocated > self.budget_total:
+            raise ApprovalError(
+                f"The lines add up to {self.allocated:,.2f}, which is "
+                f"{self.allocated - self.budget_total:,.2f} over the total budget of "
+                f"{self.budget_total:,.2f}. Reduce the lines or raise the total."
+            )
+        if self.total <= 0:
+            raise ApprovalError("The budget total must be above zero.")
+        with transaction.atomic():
+            self.apply_remainder(user)
+            super().submit(user)
 
     def approve(self, user, comment=""):
         with transaction.atomic():
@@ -91,9 +139,11 @@ class ProjectBudget(ApprovableModel):
         )["m"]
         new = ProjectBudget.objects.create(
             project=self.project, revision=latest + 1, title=self.title,
-            notes=self.notes, status="draft", created_by=user, updated_by=user,
+            notes=self.notes, budget_total=self.budget_total,
+            remainder_category=self.remainder_category, status="draft",
+            created_by=user, updated_by=user,
         )
-        for line in self.lines.all():
+        for line in self.lines.filter(is_system=False):
             BudgetLine.objects.create(
                 budget=new, category=line.category, description=line.description,
                 activity=line.activity, amount=line.amount,
@@ -116,6 +166,7 @@ class BudgetLine(AuditedModel):
         "Amount (excl. VAT)", max_digits=15, decimal_places=2,
         validators=[MinValueValidator(0)],
     )
+    is_system = models.BooleanField(default=False, editable=False)
 
     def clean(self):
         if self.activity_id and self.budget_id:

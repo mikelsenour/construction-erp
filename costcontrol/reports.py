@@ -92,7 +92,11 @@ def cost_report(project):
         note = "Progress is below 10%, so the forecast uses the budget."
     else:
         forecast = actual_total / (progress / 100)
-    contract = project.contract_sum
+    contract_record = getattr(project, "client_contract", None)
+    if contract_record and contract_record.status == "approved":
+        contract = contract_record.revised_sum
+    else:
+        contract = project.contract_sum
     return {
         "project": project,
         "budget": budget,

@@ -17,20 +17,32 @@ class ProjectMemberInline(admin.TabularInline):
 @admin.register(Project)
 class ProjectAdmin(AuditedAdmin):
     list_display = (
-        "project_number", "name", "client", "project_type",
-        "project_manager", "status", "planned_start", "planned_completion","gantt_link","cost_link"
+        "project_number",
+        "name",
+        "client",
+        "project_type",
+        "project_manager",
+        "status",
+        "planned_start",
+        "planned_completion",
+        "gantt_link",
+        "cost_link",
     )
+    list_filter = ("status", "project_type")
+    search_fields = ("project_number", "name", "client__name", "contract_reference")
+    autocomplete_fields = ("client", "project_manager")
+    readonly_fields = AuditedAdmin.readonly_fields + (
+        "project_number",
+        "approved_budget",
+        "contract_sum",
+    )
+    inlines = [ProjectMemberInline]
+    actions = ["add_standard_phases"]
+
     def get_queryset(self, request):
         qs = super().get_queryset(request)
         allowed = projects_for_user(request.user).values("pk")
         return qs.filter(pk__in=allowed)
-    list_filter = ("status", "project_type")
-    search_fields = ("project_number", "name", "client__name", "contract_reference")
-    autocomplete_fields = ("client", "project_manager")
-    AuditedAdmin.readonly_fields + ("project_number", "approved_budget")
-    inlines = [ProjectMemberInline]
-    actions = ["add_standard_phases"]
-
     def has_add_phases_permission(self, request):
         return request.user.has_perm("planning.add_projectphase")
 
