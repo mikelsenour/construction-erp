@@ -359,6 +359,47 @@ ROLE_PERMISSIONS = {
 
 }
 
+def perms(app, models, actions="view add change delete"):
+    return [f"{app}.{a}_{m}" for m in models.split() for a in actions.split()]
+
+
+def grant(role, items):
+    ROLE_PERMISSIONS.setdefault(role, []).extend(items)
+
+
+QC = "inspectionrequest inspectionattachment materialtest nonconformance ncrattachment"
+for role in ("Quality Control Officer",):
+    grant(role, perms("quality", QC) + [
+        "quality.decide_inspection", "quality.close_ncr",
+        "projects.view_project", "planning.view_activity",
+    ])
+for role in ("Site Engineer / Supervisor",):
+    grant(role, perms("quality", "inspectionrequest inspectionattachment", "view add change")
+          + perms("quality", "materialtest ncrattachment", "view add")
+          + perms("quality", "nonconformance", "view add change"))
+for role in ("Project Manager", "Managing Director", "Quantity Surveyor",
+             "Health and Safety Officer"):
+    grant(role, perms("quality", QC, "view"))
+
+EQ = "equipment equipmentallocation equipmentusage maintenancerecord"
+grant("Project Manager", perms("equipment", EQ, "view add change"))
+grant("Site Engineer / Supervisor",
+      perms("equipment", "equipment equipmentallocation maintenancerecord", "view")
+      + perms("equipment", "equipmentusage", "view add change"))
+grant("Procurement Officer", perms("equipment", "equipment maintenancerecord equipmentallocation", "view add change"))
+grant("Accountant / Finance Officer", perms("equipment", EQ, "view") + ["equipment.post_equipmentusage_cost"])
+grant("Managing Director", perms("equipment", EQ, "view"))
+
+DOCS = "document documentrevision"
+for role in ("Project Manager", "Quantity Surveyor", "Architect / Design Coordinator"):
+    grant(role, perms("documents", DOCS, "view add change"))
+for role in ("Managing Director", "Project Manager"):
+    grant(role, ["documents.approve_documentrevision"])
+for role in ("Site Engineer / Supervisor", "Procurement Officer", "Storekeeper",
+             "Quality Control Officer", "Health and Safety Officer"):
+    grant(role, perms("documents", DOCS, "view"))
+for role in ("Managing Director", "Accountant / Finance Officer", "Project Manager"):
+    grant(role, ["documents.view_confidential_document"])
 
 class Command(BaseCommand):
     help = "Assign permissions to the standard roles (safe to repeat)."

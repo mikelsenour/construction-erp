@@ -89,6 +89,17 @@ class SiteDiary(ApprovableModel):
                     f"above the planned {activity.planned_quantity:,.3f}. "
                     f"Revise the plan first."
                 )
+
+            from quality.models import InspectionRequest
+
+            latest = InspectionRequest.objects.filter(
+                activity=activity, hold_point=True
+            ).order_by("-id").first()
+            if latest and latest.status != "approved":
+                problems.append(
+                    f"{activity.code}: hold-point inspection {latest.request_number} "
+                    f"is not approved."
+                )
         return problems
 
     def submit(self, user):
@@ -102,6 +113,9 @@ class SiteDiary(ApprovableModel):
 
     def approve(self, user, comment=""):
         with transaction.atomic():
+            problems = self.progress_problems()
+            if problems:
+                raise ApprovalError(" ".join(problems))
             super().approve(user, comment)
             for line in self.progress_lines.all():
                 activity = Activity.objects.select_for_update().get(pk=line.activity_id)
