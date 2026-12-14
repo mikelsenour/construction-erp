@@ -44,6 +44,10 @@ class SiteWorker(AuditedModel):
         Project, null=True, blank=True, on_delete=models.PROTECT,
         related_name="site_workers", verbose_name="Current site",
     )
+    employee = models.ForeignKey(
+        "hr.Employee", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+        help_text="Link a company employee to their HR record.",
+    )
     phone = models.CharField(max_length=30, blank=True)
     id_number = models.CharField(
         "ID / passport number", max_length=30, blank=True,

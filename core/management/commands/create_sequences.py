@@ -35,6 +35,8 @@ SEQUENCES = [
     ("IRQ", "Inspection request"),
     ("EQP", "Equipment"),
     ("DOC", "Document"),
+    ("EMP", "Employee"),
+    ("PAY", "Payroll run"),
 ]
 
 

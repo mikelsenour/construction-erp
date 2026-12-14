@@ -24,7 +24,7 @@ def _run(model_admin, request, queryset, method, done_text):
 class AllocationInline(admin.TabularInline):
     model = EquipmentAllocation
     extra = 0
-    fields = ("project", "operator", "start_date", "end_date", "notes")
+    fields = ("project", "quantity", "operator", "start_date", "end_date", "notes")
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "project":
@@ -36,7 +36,7 @@ class MaintenanceInline(admin.TabularInline):
     model = MaintenanceRecord
     extra = 0
     fields = (
-        "kind", "record_date", "description", "spare_parts", "cost",
+        "kind", "units_affected", "record_date", "description", "spare_parts", "cost",
         "downtime_hours", "performed_by", "next_due_date", "status",
     )
 
@@ -45,7 +45,7 @@ class MaintenanceInline(admin.TabularInline):
 class EquipmentAdmin(AuditedAdmin):
     list_display = (
         "equipment_number", "name", "equipment_type", "ownership", "status",
-        "on_project", "service_flag", "insurance_flag",
+        "quantity", "units_available", "allocation_summary", "service_flag", "insurance_flag",
     )
     list_filter = ("equipment_type", "ownership", "status")
     search_fields = ("equipment_number", "name", "registration_number")
@@ -55,10 +55,9 @@ class EquipmentAdmin(AuditedAdmin):
     inlines = [AllocationInline, MaintenanceInline]
     actions = ["out_action", "in_action"]
 
-    @admin.display(description="Current project")
-    def on_project(self, obj):
-        allocation = obj.current_allocation
-        return allocation.project.project_number if allocation else "-"
+    @admin.display(description="Units free")
+    def units_available(self, obj):
+        return obj.units_available
 
     @admin.display(description="Service overdue", boolean=True)
     def service_flag(self, obj):
@@ -72,7 +71,10 @@ class EquipmentAdmin(AuditedAdmin):
     def hire_summary(self, obj):
         if not obj.pk or obj.ownership != "hired":
             return "-"
-        return f"{obj.hire_days} day(s) at {obj.hire_rate:,.2f} = {obj.hire_charge:,.2f}"
+        return (
+            f"{obj.hire_days} day(s) x {obj.quantity} unit(s) at {obj.hire_rate:,.2f} "
+            f"= {obj.hire_charge:,.2f}"
+        )
 
     @admin.action(description="Take out of service", permissions=["change"])
     def out_action(self, request, queryset):
@@ -85,7 +87,7 @@ class EquipmentAdmin(AuditedAdmin):
 
 @admin.register(EquipmentAllocation)
 class EquipmentAllocationAdmin(AuditedAdmin):
-    list_display = ("equipment", "project", "operator", "start_date", "end_date", "is_open")
+    list_display = ("equipment", "project", "quantity", "operator", "start_date", "end_date", "is_open")
     list_filter = ("equipment__equipment_type",)
     search_fields = ("equipment__name", "equipment__equipment_number", "project__project_number")
     actions = ["release_action"]
@@ -99,7 +101,8 @@ class EquipmentAllocationAdmin(AuditedAdmin):
         if db_field.name == "project":
             kwargs["queryset"] = projects_for_user(request.user).filter(status="active")
         elif db_field.name == "equipment":
-            kwargs["queryset"] = Equipment.objects.filter(status="available")
+            free = [e.pk for e in Equipment.objects.exclude(status="out") if e.units_available > 0]
+            kwargs["queryset"] = Equipment.objects.filter(pk__in=free)
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     @admin.display(description="On the project now", boolean=True)
@@ -114,7 +117,7 @@ class EquipmentAllocationAdmin(AuditedAdmin):
 @admin.register(EquipmentUsage)
 class EquipmentUsageAdmin(AuditedAdmin):
     list_display = (
-        "usage_date", "equipment", "project", "hours_used", "fuel_litres",
+        "usage_date", "equipment", "project", "hours_used", "units_used", "fuel_litres",
         "operator", "cost_display", "posted",
     )
     date_hierarchy = "usage_date"

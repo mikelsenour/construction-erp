@@ -389,6 +389,24 @@ grant("Site Engineer / Supervisor",
 grant("Procurement Officer", perms("equipment", "equipment maintenancerecord equipmentallocation", "view add change"))
 grant("Accountant / Finance Officer", perms("equipment", EQ, "view") + ["equipment.post_equipmentusage_cost"])
 grant("Managing Director", perms("equipment", EQ, "view"))
+HR_ALL = ("employee employeebankaccount employeeallowance employeededuction "
+          "employeedocument leaverecord dailyattendance attendanceline "
+          "payrollrun payrolladjustment payslip statutoryruleset payeband")
+grant("HR Officer", perms("hr", HR_ALL) + [
+    "hr.view_payslip",
+    "projects.view_project",
+])
+grant("Managing Director", perms("hr", "employee leaverecord dailyattendance payrollrun payslip statutoryruleset payeband", "view") + [
+    "hr.approve_payrollrun", "hr.approve_leaverecord", "hr.verify_ruleset",
+])
+grant("Accountant / Finance Officer", perms("hr", "payrollrun payslip statutoryruleset payeband employee", "view") + [
+    "hr.record_payroll_payment", "hr.verify_ruleset",
+])
+for role in ("Project Manager", "Site Engineer / Supervisor"):
+    grant(role, perms("hr", "dailyattendance attendanceline", "view add change")
+          + ["hr.approve_dailyattendance"] * (role == "Project Manager")
+          + ["hr.view_employee"] * 0)
+grant("Project Manager", ["hr.approve_leaverecord"] + perms("hr", "leaverecord", "view"))
 
 DOCS = "document documentrevision"
 for role in ("Project Manager", "Quantity Surveyor", "Architect / Design Coordinator"):

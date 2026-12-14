@@ -46,15 +46,20 @@ class Equipment(AuditedModel):
     name = models.CharField(max_length=150)
     equipment_type = models.CharField(max_length=12, choices=TYPES)
     description = models.TextField(blank=True)
+    quantity = models.PositiveIntegerField(
+        default=1, validators=[MinValueValidator(1)],
+        help_text="Number of identical units, for example 3 mixers or 20 wheelbarrows.",
+    )
     ownership = models.CharField(max_length=6, choices=OWNERSHIP, default="owned")
     registration_number = models.CharField(max_length=60, blank=True)
     insurance_expiry = models.DateField(null=True, blank=True)
     purchase_date = models.DateField(null=True, blank=True)
     purchase_cost = models.DecimalField(
-        max_digits=15, decimal_places=2, default=0, validators=[MinValueValidator(0)]
+        "Purchase cost per unit", max_digits=15, decimal_places=2,
+        default=0, validators=[MinValueValidator(0)],
     )
     hourly_rate = models.DecimalField(
-        "Internal charge per hour of use", max_digits=12, decimal_places=2,
+        "Internal charge per hour per unit", max_digits=12, decimal_places=2,
         default=0, validators=[MinValueValidator(0)],
         help_text="Used to cost the machine's work to projects (owned equipment).",
     )
@@ -65,7 +70,7 @@ class Equipment(AuditedModel):
     hire_expected_end = models.DateField(null=True, blank=True)
     hire_returned = models.DateField(null=True, blank=True)
     hire_rate = models.DecimalField(
-        "Hire rate per day", max_digits=12, decimal_places=2,
+        "Hire rate per unit per day", max_digits=12, decimal_places=2,
         default=0, validators=[MinValueValidator(0)],
     )
     status = models.CharField(max_length=12, choices=STATUS, default="available", editable=False)
@@ -98,6 +103,42 @@ class Equipment(AuditedModel):
         return self.allocations.filter(end_date__isnull=True).first()
 
     @property
+    def units_allocated(self):
+        return sum((a.quantity for a in self.allocations.filter(end_date__isnull=True)), 0)
+
+    @property
+    def units_broken(self):
+        return sum(
+            (m.units_affected for m in self.maintenance.filter(kind="breakdown", status="open")),
+            0,
+        )
+
+    @property
+    def units_available(self):
+        return max(self.quantity - self.units_allocated - self.units_broken, 0)
+
+    @property
+    def allocation_summary(self):
+        parts = [
+            f"{a.project.project_number} x{a.quantity}"
+            for a in self.allocations.filter(end_date__isnull=True).select_related("project")
+        ]
+        return ", ".join(parts) or "-"
+
+    def refresh_status(self):
+        if self.status == "out":
+            return
+        if self.units_broken >= self.quantity:
+            new_status = "maintenance"
+        elif self.units_available > 0:
+            new_status = "available"
+        else:
+            new_status = "allocated"
+        if new_status != self.status:
+            self.status = new_status
+            self.save(update_fields=["status", "updated_at"])
+
+    @property
     def hire_days(self):
         if self.ownership != "hired" or not self.hire_start:
             return 0
@@ -106,7 +147,7 @@ class Equipment(AuditedModel):
 
     @property
     def hire_charge(self):
-        return money(self.hire_days * self.hire_rate)
+        return money(self.hire_days * self.hire_rate * self.quantity)
 
     @property
     def next_service_due(self):
@@ -126,8 +167,10 @@ class Equipment(AuditedModel):
         return self.insurance_expiry is not None and self.insurance_expiry < timezone.localdate()
 
     def set_out_of_service(self, user):
-        if self.status != "available":
-            raise EquipmentError("Only available equipment can be taken out of service.")
+        if self.status == "out":
+            raise EquipmentError("This equipment is already out of service.")
+        if self.units_allocated or self.units_broken:
+            raise EquipmentError("Return the units from projects and finish repairs first.")
         self.status = "out"
         self.updated_by = user
         self.save()
@@ -146,6 +189,9 @@ class Equipment(AuditedModel):
 class EquipmentAllocation(AuditedModel):
     equipment = models.ForeignKey(Equipment, on_delete=models.PROTECT, related_name="allocations")
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="equipment_allocations")
+    quantity = models.PositiveIntegerField(
+        default=1, validators=[MinValueValidator(1)], help_text="Number of units sent to the project."
+    )
     operator = models.CharField("Operator or responsible person", max_length=150, blank=True)
     start_date = models.DateField(default=timezone.localdate)
     end_date = models.DateField(null=True, blank=True, help_text="Leave blank while it is on the project.")
@@ -163,10 +209,11 @@ class EquipmentAllocation(AuditedModel):
         if self.start_date and self.end_date and self.end_date < self.start_date:
             errors["end_date"] = "The end date cannot be before the start date."
         if self._state.adding and self.equipment_id and self.end_date is None:
-            if self.equipment.status != "available":
-                errors["equipment"] = (
-                    f"This equipment is not available (status: "
-                    f"{self.equipment.get_status_display()})."
+            if self.equipment.status == "out":
+                errors["equipment"] = "This equipment is out of service."
+            elif self.quantity and self.quantity > self.equipment.units_available:
+                errors["quantity"] = (
+                    f"Only {self.equipment.units_available} unit(s) are available."
                 )
         if self._state.adding and self.project_id and self.project.status != "active":
             errors["project"] = "Equipment can only be allocated to an active project."
@@ -174,11 +221,8 @@ class EquipmentAllocation(AuditedModel):
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
-        adding = self._state.adding
         super().save(*args, **kwargs)
-        if adding and self.end_date is None:
-            self.equipment.status = "allocated"
-            self.equipment.save(update_fields=["status", "updated_at"])
+        self.equipment.refresh_status()
 
     def release(self, user):
         if self.end_date is not None:
@@ -186,10 +230,6 @@ class EquipmentAllocation(AuditedModel):
         self.end_date = timezone.localdate()
         self.updated_by = user
         self.save()
-        equipment = self.equipment
-        if equipment.status == "allocated":
-            equipment.status = "available"
-            equipment.save(update_fields=["status", "updated_at"])
 
     def __str__(self):
         return f"{self.equipment.name} on {self.project.project_number}"
@@ -202,6 +242,10 @@ class EquipmentUsage(AuditedModel):
     hours_used = models.DecimalField(
         max_digits=4, decimal_places=1,
         validators=[MinValueValidator(Decimal("0.1")), MaxValueValidator(24)],
+    )
+    units_used = models.PositiveIntegerField(
+        default=1, validators=[MinValueValidator(1)],
+        help_text="How many units were working.",
     )
     fuel_litres = models.DecimalField(
         max_digits=8, decimal_places=1, default=0, validators=[MinValueValidator(0)]
@@ -220,19 +264,23 @@ class EquipmentUsage(AuditedModel):
 
     @property
     def cost(self):
-        return money(self.hours_used * self.equipment.hourly_rate)
+        return money(self.hours_used * self.equipment.hourly_rate * self.units_used)
 
     def clean(self):
         errors = {}
         if self.usage_date and self.usage_date > timezone.localdate():
             errors["usage_date"] = "The date cannot be in the future."
         if self.equipment_id and self.project_id and self.usage_date:
-            covered = EquipmentAllocation.objects.filter(
-                equipment=self.equipment, project=self.project,
-                start_date__lte=self.usage_date,
-            ).filter(Q(end_date__isnull=True) | Q(end_date__gte=self.usage_date)).exists()
-            if not covered:
+            on_site = sum(
+                a.quantity for a in EquipmentAllocation.objects.filter(
+                    equipment=self.equipment, project=self.project,
+                    start_date__lte=self.usage_date,
+                ).filter(Q(end_date__isnull=True) | Q(end_date__gte=self.usage_date))
+            )
+            if on_site == 0:
                 errors["project"] = "The equipment was not allocated to this project on that date."
+            elif self.units_used > on_site:
+                errors["units_used"] = f"Only {on_site} unit(s) were on this project that day."
         if errors:
             raise ValidationError(errors)
 
@@ -243,7 +291,7 @@ class EquipmentUsage(AuditedModel):
             raise EquipmentError("There is no hourly rate on this equipment, so no cost to post.")
         entry = CostEntry.objects.create(
             project=self.project, category="equipment", entry_date=self.usage_date,
-            description=f"{self.equipment.name}: {self.hours_used} hours",
+            description=f"{self.equipment.name}: {self.units_used} unit(s) x {self.hours_used} hours",
             reference=self.equipment.equipment_number, amount=self.cost,
             created_by=user, updated_by=user,
         )
@@ -265,6 +313,10 @@ class MaintenanceRecord(AuditedModel):
 
     equipment = models.ForeignKey(Equipment, on_delete=models.PROTECT, related_name="maintenance")
     kind = models.CharField(max_length=10, choices=KINDS)
+    units_affected = models.PositiveIntegerField(
+        default=1, validators=[MinValueValidator(1)],
+        help_text="For a breakdown: how many units are out of use.",
+    )
     record_date = models.DateField(default=timezone.localdate)
     description = models.CharField(max_length=250)
     spare_parts = models.CharField("Spare parts used", max_length=250, blank=True)
@@ -284,21 +336,17 @@ class MaintenanceRecord(AuditedModel):
         ordering = ["-record_date", "-id"]
 
     def clean(self):
+        errors = {}
         if self.record_date and self.record_date > timezone.localdate():
-            raise ValidationError({"record_date": "The date cannot be in the future."})
+            errors["record_date"] = "The date cannot be in the future."
+        if self.equipment_id and self.units_affected > self.equipment.quantity:
+            errors["units_affected"] = f"The record only has {self.equipment.quantity} unit(s)."
+        if errors:
+            raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
-        equipment = self.equipment
-        if equipment.maintenance.filter(kind="breakdown", status="open").exists():
-            new_status = "maintenance"
-        elif equipment.status == "maintenance":
-            new_status = "allocated" if equipment.current_allocation else "available"
-        else:
-            return
-        if equipment.status != new_status:
-            equipment.status = new_status
-            equipment.save(update_fields=["status", "updated_at"])
+        self.equipment.refresh_status()
 
     def __str__(self):
         return f"{self.equipment.name}: {self.get_kind_display()} {self.record_date}"

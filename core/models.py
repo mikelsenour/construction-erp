@@ -173,6 +173,10 @@ class Company(AuditedModel):
 
     def __str__(self):
         return self.name
+    standard_hours_per_day = models.PositiveSmallIntegerField(default=8)
+    working_days_per_month = models.PositiveSmallIntegerField(
+        default=26, help_text="Used to price overtime for monthly-salaried staff."
+    )
 
 
 class DocumentSequence(models.Model):
