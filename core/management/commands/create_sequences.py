@@ -37,6 +37,9 @@ SEQUENCES = [
     ("DOC", "Document"),
     ("EMP", "Employee"),
     ("PAY", "Payroll run"),
+    ("JNL", "Journal entry"),
+    ("SIN", "Supplier invoice (internal number)"),
+    ("CBK", "Cash book entry"),
 ]
 
 

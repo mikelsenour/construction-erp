@@ -1,0 +1,26 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; Post pending transactions</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  {% if results %}
+    <p><b>{{ results.posted }} document(s) posted to the ledger.</b></p>
+    {% if results.errors %}
+      <p>These could not be posted:</p>
+      <ul class="errorlist">{% for e in results.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+    {% endif %}
+  {% endif %}
+  <p>Documents that have not yet been posted to the ledger:</p>
+  <table>
+    {% for label, count in counts %}<tr><td style="padding-right:2em">{{ label }}</td><td>{{ count }}</td></tr>{% endfor %}
+  </table>
+  <form method="post" style="margin-top:16px">
+    {% csrf_token %}
+    <input type="submit" value="Post them now">
+  </form>
+  <p>Each document is posted once. A document that cannot be posted is listed above, and the others carry on.</p>
+</div>
+{% endblock %}

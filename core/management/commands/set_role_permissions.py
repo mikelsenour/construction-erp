@@ -407,6 +407,22 @@ for role in ("Project Manager", "Site Engineer / Supervisor"):
           + ["hr.approve_dailyattendance"] * (role == "Project Manager")
           + ["hr.view_employee"] * 0)
 grant("Project Manager", ["hr.approve_leaverecord"] + perms("hr", "leaverecord", "view"))
+ACC = ("account accountingperiod journalentry journalline supplierinvoice "
+       "supplierpayment cashbookentry")
+grant("Accountant / Finance Officer", perms("accounting", ACC, "view") + perms(
+    "accounting", "journalentry supplierinvoice", "add change") + perms(
+    "accounting", "supplierpayment cashbookentry", "add") + perms(
+    "accounting", "account", "add change") + [
+    "accounting.post_to_ledger", "accounting.reconcile_journalline",
+    "accounting.reverse_journalentry",
+])
+grant("Managing Director", perms("accounting", ACC, "view") + [
+    "accounting.approve_journalentry", "accounting.approve_supplierinvoice",
+    "accounting.close_accountingperiod", "accounting.reopen_accountingperiod",
+    "accounting.reverse_journalentry",
+])
+grant("Procurement Officer", perms("accounting", "supplierinvoice", "view add change"))
+grant("Project Manager", perms("accounting", "supplierinvoice", "view"))
 
 DOCS = "document documentrevision"
 for role in ("Project Manager", "Quantity Surveyor", "Architect / Design Coordinator"):
@@ -423,15 +439,26 @@ class Command(BaseCommand):
     help = "Assign permissions to the standard roles (safe to repeat)."
 
     def handle(self, *args, **options):
+        missing = []
         for group_name, codes in ROLE_PERMISSIONS.items():
-            group = Group.objects.get(name=group_name)
-            perms = []
-            for code in codes:
+            try:
+                group = Group.objects.get(name=group_name)
+            except Group.DoesNotExist:
+                missing.append(f"group '{group_name}'")
+                continue
+            selected = []
+            for code in dict.fromkeys(codes):  # removes duplicates, keeps the order
                 app_label, codename = code.split(".")
-                perms.append(
-                    Permission.objects.get(
-                        content_type__app_label=app_label, codename=codename
-                    )
-                )
-            group.permissions.set(perms)
-            self.stdout.write(f"{group_name}: {len(perms)} permissions set")
+                found = Permission.objects.filter(
+                    content_type__app_label=app_label, codename=codename
+                ).first()
+                if found is None:
+                    missing.append(f"{group_name}: {code}")
+                else:
+                    selected.append(found)
+            group.permissions.set(selected)
+            self.stdout.write(f"{group_name}: {len(selected)} permissions set")
+        if missing:
+            self.stdout.write("These could not be found (check the spelling, or run migrate):")
+            for item in missing:
+                self.stdout.write(f"  {item}")

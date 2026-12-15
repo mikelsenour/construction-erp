@@ -1,0 +1,13 @@
+{% extends "admin/change_list.html" %}
+{% block object-tools-items %}
+  {% if perms.accounting.post_to_ledger %}<li><a href="{% url 'admin:accounting_post_pending' %}">Post pending transactions</a></li>{% endif %}
+  <li><a href="{% url 'admin:accounting_trial_balance' %}">Trial balance</a></li>
+  <li><a href="{% url 'admin:accounting_pnl' %}">Profit and loss</a></li>
+  <li><a href="{% url 'admin:accounting_balance_sheet' %}">Balance sheet</a></li>
+  <li><a href="{% url 'admin:accounting_cash_flow' %}">Cash flow</a></li>
+  <li><a href="{% url 'admin:accounting_ledger' %}">General ledger</a></li>
+  <li><a href="{% url 'admin:accounting_ap_ageing' %}">Payables ageing</a></li>
+  <li><a href="{% url 'admin:accounting_controls' %}">Control check</a></li>
+  <li><a href="{% url 'admin:accounting_reconciliation' %}">Bank reconciliation</a></li>
+  {{ block.super }}
+{% endblock %}
