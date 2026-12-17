@@ -62,6 +62,9 @@ INSTALLED_APPS = [
     "documents",
     "hr",
     "accounting",
+    "workflow",
+    "reports",
+    "handover",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -147,15 +150,27 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 
+MEDIA_URL = "media/"
+MEDIA_ROOT = BASE_DIR / "media"
+
+ALLOW_SELF_APPROVAL = os.environ.get("ALLOW_SELF_APPROVAL", "False") == "True"
+
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
 MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+    "default": {
+        "BACKEND": os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"),
+        "HOST": os.environ.get("EMAIL_HOST", ""),
+        "PORT": int(os.environ.get("EMAIL_PORT", "587")),
+        "USERNAME": os.environ.get("EMAIL_HOST_USER", ""),
+        "PASSWORD": os.environ.get("EMAIL_HOST_PASSWORD", ""),
+        "USE_TLS": os.environ.get("EMAIL_USE_TLS", "True") == "True",
     },
 }
-MEDIA_URL = "media/"
-MEDIA_ROOT = BASE_DIR / "media"
-ALLOW_SELF_APPROVAL = os.environ.get("ALLOW_SELF_APPROVAL", "False") == "True"
+
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "erp@localhost")
+SITE_BASE_URL = os.environ.get("SITE_BASE_URL", "http://localhost:8000")
+SMS_BACKEND = os.environ.get("SMS_BACKEND", "console")
+ALERT_EXTERNAL_CATEGORIES = {"task", "overdue", "safety"}

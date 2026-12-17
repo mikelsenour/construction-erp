@@ -1,5 +1,5 @@
 from datetime import date
-
+from decimal import Decimal
 from costcontrol.models import CostEntry
 from django.conf import settings
 from django.core.exceptions import ValidationError

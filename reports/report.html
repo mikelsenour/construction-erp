@@ -1,0 +1,64 @@
+{% extends "admin/base_site.html" %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+  table.rep { width:100%; margin-bottom:22px; }
+  table.rep td, table.rep th { padding:5px 8px; vertical-align:top; }
+  td.num, th.num { text-align:right; }
+  tr.total td { font-weight:bold; border-top:2px solid var(--hairline-color,#999); }
+  .note { padding:8px 12px; border:1px solid var(--hairline-color,#ccc); margin:10px 0; }
+  .brand { display:flex; align-items:center; gap:14px; margin-bottom:8px; }
+  .brand img { max-height:60px; }
+  form.filters { margin:10px 0; } form.filters input, form.filters select { margin-right:12px; }
+  .buttons a { margin-right:12px; }
+  @media print { #header, .breadcrumbs, form.filters, .buttons, #nav-sidebar { display:none !important; } }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; <a href="{% url 'reports_index' %}">Reports</a> &rsaquo; {{ definition.title }}</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <div class="brand">
+    {% if company and company.logo %}<img src="{{ company.logo.url }}" alt="">{% endif %}
+    <div><b>{{ company.name }}</b><br>{{ company.physical_address }} {{ company.phone }} {{ company.email }}</div>
+  </div>
+  <h2>{{ title }}</h2>
+  <p>{{ filters_text }} &middot; Generated {{ generated|date:"d M Y H:i" }}</p>
+
+  {% if filters %}
+  <form method="get" class="filters">
+    {% for f in filters %}
+      {{ f.label }}:
+      {% if f.type == "select" %}
+        <select name="{{ f.name }}">
+          {% for value, label in f.choices %}<option value="{{ value }}" {% if value|stringformat:"s" == f.value|stringformat:"s" %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      {% else %}<input type="{{ f.type }}" name="{{ f.name }}" value="{{ f.value }}">{% endif %}
+    {% endfor %}
+    <input type="submit" value="Show">
+  </form>
+  {% endif %}
+
+  <p class="buttons">
+    <a href="?{{ query }}&format=xlsx">Download Excel</a>
+    <a href="?{{ query }}&format=pdf">Download PDF</a>
+    <a href="#" onclick="window.print(); return false;">Print</a>
+  </p>
+  {% if note %}<div class="note">{{ note }}</div>{% endif %}
+
+  {% for t in tables %}
+    {% if t.title %}<h3>{{ t.title }}</h3>{% endif %}
+    <table class="rep">
+      <thead><tr>{% for c in t.columns %}<th {% if forloop.counter > t.text_cols %}class="num"{% endif %}>{{ c }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for r in t.rows %}
+        <tr {% if r.bold %}class="total"{% endif %}>{% for cell in r.cells %}<td {% if forloop.counter > t.text_cols %}class="num"{% endif %}>{{ cell }}</td>{% endfor %}</tr>
+      {% empty %}<tr><td colspan="{{ t.columns|length }}">Nothing to show.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  {% endfor %}
+</div>
+{% endblock %}

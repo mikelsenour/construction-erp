@@ -1,0 +1,15 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; Reports</div>{% endblock %}
+{% block content %}
+<div id="content-main">
+  <p><a href="{% url 'reports_portfolio' %}"><b>Project dashboards (all projects)</b></a></p>
+  {% for group, items in groups %}
+    <h2>{{ group }}</h2>
+    <ul>
+      {% for d in items %}<li><a href="{% url 'reports_run' d.slug %}">{{ d.title }}</a>{% if d.description %} - {{ d.description }}{% endif %}</li>{% endfor %}
+    </ul>
+  {% empty %}
+    <p>You do not have permission to run any reports yet.</p>
+  {% endfor %}
+</div>
+{% endblock %}

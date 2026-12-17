@@ -1,0 +1,13 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; Alert checks</div>{% endblock %}
+{% block content %}
+<div id="content-main">
+  {% if result %}
+    <p><b>{{ result.created }} new notification(s) created.</b></p>
+    {% if result.errors %}<p>Some checks could not run:</p>
+      <ul class="errorlist">{% for e in result.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  {% endif %}
+  <p>This looks for overdue work, items waiting for approval, low stock, expiring documents and more, and tells the right people. Running it again the same day will not repeat an alert.</p>
+  <form method="post">{% csrf_token %}<input type="submit" value="Run the checks now"></form>
+</div>
+{% endblock %}

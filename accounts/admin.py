@@ -10,7 +10,9 @@ class CustomUserAdmin(UserAdmin):
         "username", "first_name", "last_name", "email",
         "phone", "is_active", "last_login",
     )
-    fieldsets = UserAdmin.fieldsets + (("Extra details", {"fields": ("phone",)}),)
+    fieldsets = UserAdmin.fieldsets + (
+        ("Extra details", {"fields": ("phone", "notify_by_email", "notify_by_sms")}),
+    )
     add_fieldsets = UserAdmin.add_fieldsets + (
-        ("Extra details", {"fields": ("phone",)}),
+        ("Extra details", {"fields": ("phone", "notify_by_email", "notify_by_sms")}),
     )

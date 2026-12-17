@@ -435,6 +435,41 @@ for role in ("Site Engineer / Supervisor", "Procurement Officer", "Storekeeper",
 for role in ("Managing Director", "Accountant / Finance Officer", "Project Manager"):
     grant(role, ["documents.view_confidential_document"])
 
+ALL_ROLES = [
+    "Managing Director", "Project Manager", "Site Engineer / Supervisor", "Quantity Surveyor",
+    "Architect / Design Coordinator", "Procurement Officer", "Storekeeper",
+    "Accountant / Finance Officer", "HR Officer", "Health and Safety Officer",
+    "Quality Control Officer",
+]
+for role in ALL_ROLES:
+    grant(role, perms("workflow", "task taskcomment taskattachment", "view add change")
+          + perms("workflow", "notification", "view change delete"))
+for role in ("Managing Director", "Accountant / Finance Officer"):
+    grant(role, ["workflow.manage_all_tasks", "workflow.run_alerts", "workflow.send_messages",
+                 "workflow.view_outboundmessage", "workflow.view_messagetemplate",
+                 "workflow.change_messagetemplate"])
+
+# The Managing Director can view every record, which lets every report open
+from django.apps import apps
+
+_skip = {"auth", "contenttypes", "sessions", "admin"}
+for _model in apps.get_models():
+    if _model._meta.app_label in _skip or _model._meta.model_name.startswith("historical"):
+        continue
+    grant("Managing Director", [f"{_model._meta.app_label}.view_{_model._meta.model_name}"])
+
+HAND = "projecthandover handoverdefect handoverchecklistitem handovermeeting finalaccount"
+for role in ("Project Manager", "Quantity Surveyor"):
+    grant(role, perms("handover", HAND, "view add change"))
+grant("Quality Control Officer", perms("handover", "projecthandover handoverdefect handoverchecklistitem", "view")
+      + ["handover.change_handoverdefect", "handover.verify_defect"])
+grant("Site Engineer / Supervisor", perms("handover", "projecthandover handoverdefect", "view")
+      + ["handover.change_handoverdefect"])
+grant("Managing Director", ["handover.approve_projecthandover", "handover.approve_finalaccount",
+                            "handover.close_project", "handover.waive_defect", "handover.verify_defect"])
+grant("Project Manager", ["handover.waive_defect"])
+for role in ("Accountant / Finance Officer", "Health and Safety Officer"):
+    grant(role, perms("handover", "projecthandover finalaccount", "view"))
 class Command(BaseCommand):
     help = "Assign permissions to the standard roles (safe to repeat)."
 

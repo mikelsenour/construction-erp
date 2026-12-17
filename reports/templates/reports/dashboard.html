@@ -1,0 +1,82 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}<style>
+  .cards { display:flex; flex-wrap:wrap; gap:10px; margin:10px 0 18px; }
+  .card { border:1px solid var(--hairline-color,#ccc); padding:8px 14px; border-radius:4px; min-width:150px; }
+  .card small { display:block; opacity:.7; } .card b { font-size:17px; }
+  table.rep { width:100%; margin-bottom:20px; } table.rep td, table.rep th { padding:5px 8px; }
+  td.num, th.num { text-align:right; } .bad { color:#d32f2f; font-weight:bold; }
+  @media print { #header, .breadcrumbs { display:none; } }
+</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; <a href="{% url 'reports_portfolio' %}">Dashboards</a> &rsaquo; {{ project }}</div>{% endblock %}
+{% block content %}
+<div id="content-main">
+  <h2>{{ project }}: {{ project.get_status_display }}</h2>
+  <div class="cards">
+    <div class="card"><small>Progress (actual)</small><b>{{ progress.actual|default_if_none:"-" }}{% if progress.actual is not None %}%{% endif %}</b></div>
+    <div class="card"><small>Progress (expected today)</small><b>{{ progress.expected|default_if_none:"-" }}{% if progress.expected is not None %}%{% endif %}</b></div>
+    <div class="card"><small>Difference</small><b>{% if progress.variance is None %}-{% elif progress.variance < 0 %}<span class="bad">{{ progress.variance }}%</span>{% else %}{{ progress.variance }}%{% endif %}</b></div>
+    <div class="card"><small>Planned completion</small><b>{{ project.planned_completion|date:"d M Y"|default:"-" }}</b></div>
+    <div class="card"><small>Forecast completion</small><b>{{ forecast_finish|date:"d M Y"|default:"-" }}</b></div>
+    <div class="card"><small>Late activities</small><b>{% if late_count %}<span class="bad">{{ late_count }}</span>{% else %}0{% endif %}</b></div>
+    <div class="card"><small>Critical activities</small><b>{{ critical_count }}</b></div>
+  </div>
+
+  {% if finance %}
+  <h3>Money</h3>
+  <div class="cards">
+    <div class="card"><small>Contract (revised)</small><b>{{ finance.cr.contract|floatformat:2 }}</b></div>
+    <div class="card"><small>Budget</small><b>{{ finance.cr.totals.budget|floatformat:2 }}</b></div>
+    <div class="card"><small>Actual cost</small><b>{{ finance.cr.totals.actual|floatformat:2 }}</b></div>
+    <div class="card"><small>Forecast final cost</small><b>{{ finance.cr.forecast|floatformat:2 }}</b></div>
+    <div class="card"><small>Forecast margin</small><b>{% if finance.cr.forecast_margin < 0 %}<span class="bad">{{ finance.cr.forecast_margin|floatformat:2 }}</span>{% else %}{{ finance.cr.forecast_margin|floatformat:2 }}{% endif %}</b></div>
+    <div class="card"><small>Invoiced</small><b>{{ finance.cr.invoiced|floatformat:2 }}</b></div>
+    <div class="card"><small>Received</small><b>{{ finance.cr.received|floatformat:2 }}</b></div>
+    <div class="card"><small>Still owed by the client</small><b>{{ finance.cr.receivable|floatformat:2 }}</b></div>
+    <div class="card"><small>Overdue invoices</small><b>{% if finance.overdue_count %}<span class="bad">{{ finance.overdue_count }} ({{ finance.overdue_total|floatformat:2 }})</span>{% else %}0{% endif %}</b></div>
+  </div>
+  {% endif %}
+
+  <h3>Overdue activities</h3>
+  {% if late %}<table class="rep"><thead><tr><th>Code</th><th>Activity</th><th>Responsible</th><th class="num">Was due</th></tr></thead><tbody>
+    {% for a in late %}<tr><td>{{ a.code }}</td><td>{{ a.name }}</td><td>{{ a.who }}</td><td class="num">{{ a.due|date:"d M Y" }}</td></tr>{% endfor %}
+  </tbody></table>{% else %}<p>None.</p>{% endif %}
+
+  <h3>Milestones in the next 30 days</h3>
+  {% if milestones %}<table class="rep"><tbody>{% for m in milestones %}<tr><td>{{ m.code }}</td><td>{{ m.name }}</td><td class="num">{{ m.date|date:"d M Y" }}</td></tr>{% endfor %}</tbody></table>{% else %}<p>None.</p>{% endif %}
+
+  {% if supply %}
+  <h3>Materials</h3>
+  <p><b>Shortages</b> (approved requisition quantities that stock cannot cover):</p>
+  {% if supply.shortages %}<table class="rep"><thead><tr><th>Material</th><th>Unit</th><th class="num">Still needed</th><th class="num">In stock</th><th class="num">On order</th></tr></thead><tbody>
+    {% for s in supply.shortages %}<tr><td>{{ s.material }}</td><td>{{ s.unit }}</td><td class="num">{{ s.needed|floatformat:3 }}</td><td class="num">{{ s.in_stock|floatformat:3 }}</td><td class="num">{{ s.on_order|floatformat:3 }}</td></tr>{% endfor %}
+  </tbody></table>{% else %}<p>No shortages.</p>{% endif %}
+  <p><b>Pending purchase orders</b> ({{ supply.order_count }}):</p>
+  {% if supply.orders %}<table class="rep"><thead><tr><th>Order</th><th>Supplier</th><th>Status</th><th class="num">Delivery</th><th class="num">Total</th></tr></thead><tbody>
+    {% for o in supply.orders %}<tr><td>{{ o.number }}</td><td>{{ o.supplier }}</td><td>{{ o.status }}</td><td class="num">{{ o.delivery|date:"d M Y" }}</td><td class="num">{{ o.total|floatformat:2 }}</td></tr>{% endfor %}
+  </tbody></table>{% endif %}
+  {% endif %}
+
+  {% if quality %}
+  <h3>Quality</h3>
+  <div class="cards">
+    <div class="card"><small>Open NCRs</small><b>{{ quality.open_ncrs }}</b></div>
+    <div class="card"><small>Overdue NCRs</small><b>{% if quality.overdue_ncrs %}<span class="bad">{{ quality.overdue_ncrs }}</span>{% else %}0{% endif %}</b></div>
+    <div class="card"><small>Failed or missing tests</small><b>{% if quality.failed_tests %}<span class="bad">{{ quality.failed_tests }}</span>{% else %}0{% endif %}</b></div>
+    <div class="card"><small>Inspections pending</small><b>{{ quality.pending_inspections }}</b></div>
+  </div>
+  {% endif %}
+
+  {% if safety %}
+  <h3>Safety</h3>
+  <div class="cards">
+    <div class="card"><small>Incidents not closed</small><b>{% if safety.open %}<span class="bad">{{ safety.open|length }}</span>{% else %}0{% endif %}</b></div>
+    <div class="card"><small>Days lost to injury</small><b>{{ safety.lost_days }}</b></div>
+    <div class="card"><small>People treated (7 days)</small><b>{{ safety.treated_week }}</b></div>
+    <div class="card"><small>Missing daily records (14 days)</small><b>{% if safety.missing_records %}<span class="bad">{{ safety.missing_records }}</span>{% else %}0{% endif %}</b></div>
+  </div>
+  {% endif %}
+
+  {% if diaries %}<h3>Recent site diaries</h3><ul>{% for d in diaries %}<li>{{ d.diary_date|date:"d M Y" }}: {{ d.activities_summary|truncatechars:100 }}</li>{% endfor %}</ul>{% endif %}
+  {% if documents %}<h3>Recently approved documents</h3><ul>{% for d in documents %}<li>{{ d.document.title }}, revision {{ d.revision_code }} ({{ d.issue_date|date:"d M Y" }})</li>{% endfor %}</ul>{% endif %}
+</div>
+{% endblock %}

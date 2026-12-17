@@ -1,0 +1,26 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}<style>
+  table.rep { width:100%; } table.rep td, table.rep th { padding:6px 8px; }
+  td.num, th.num { text-align:right; } .bad { color:#d32f2f; font-weight:bold; }
+</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; <a href="{% url 'reports_index' %}">Reports</a> &rsaquo; Dashboards</div>{% endblock %}
+{% block content %}
+<div id="content-main">
+  <table class="rep">
+    <thead><tr><th>Project</th><th>Status</th><th class="num">Progress %</th><th class="num">Expected %</th>
+      <th class="num">Late activities</th><th class="num">Open NCRs</th><th class="num">Open incidents</th>
+      <th class="num">Forecast margin</th><th class="num">Overdue invoices</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr><td>{{ r.project }}</td><td>{{ r.project.get_status_display }}</td>
+        <td class="num">{{ r.actual|default_if_none:"-" }}</td><td class="num">{{ r.expected|default_if_none:"-" }}</td>
+        <td class="num">{% if r.late %}<span class="bad">{{ r.late }}</span>{% else %}0{% endif %}</td>
+        <td class="num">{{ r.ncrs }}</td><td class="num">{{ r.incidents }}</td>
+        <td class="num">{% if r.margin is None %}-{% elif r.margin < 0 %}<span class="bad">{{ r.margin|floatformat:2 }}</span>{% else %}{{ r.margin|floatformat:2 }}{% endif %}</td>
+        <td class="num">{% if r.overdue is None %}-{% else %}{{ r.overdue|floatformat:2 }}{% endif %}</td>
+        <td><a href="{% url 'project_dashboard' r.project.pk %}">Open</a></td></tr>
+    {% empty %}<tr><td colspan="10">No projects.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
